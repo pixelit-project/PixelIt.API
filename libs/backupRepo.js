@@ -30,6 +30,10 @@ const tables = [
     'pixel_it_icon_ratings',
     'pixel_it_icon_downloads',
     'pixel_it_icon_rating_submissions',
+    'pixel_it_flows',
+    'pixel_it_flow_ratings',
+    'pixel_it_flow_reports',
+    'pixel_it_flow_audit',
 ];
 const format = 'pixelit-api-backup-v2';
 const legacyFormat = 'pixelit-api-backup-v1';
@@ -230,10 +234,10 @@ async function* readRows(path, compressed, schema) {
     try {
         const { value: manifest } = await records.next();
         const expected = schema.map(({ name, columns }) => ({ name, columns: describeColumns(columns) }));
-        // Older backups may omit either or both of the trailing daily counter tables.
+        // Pre-flow backups may also omit one or both of the trailing icon counters.
         const tableCount = manifest?.tables?.length;
         if (manifest?.format !== format || !Array.isArray(manifest.tables)
-            || tableCount < expected.length - 2 || tableCount > expected.length
+            || ![expected.length - 6, expected.length - 5, expected.length - 4, expected.length].includes(tableCount)
             || JSON.stringify(manifest.tables) !== JSON.stringify(expected.slice(0, tableCount))) {
             throw backupError('INVALID_BACKUP');
         }
@@ -319,7 +323,17 @@ async function restoreBackup(path) {
         await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         await connection.query(compressed ? "SET SESSION time_zone = '+00:00'" : 'SET SESSION time_zone = DEFAULT');
         await connection.beginTransaction();
+        const manifestReader = readRecords(path, compressed);
+        let tableCount;
+        try {
+            const { value } = await manifestReader.next();
+            tableCount = value.tables.length;
+        } finally {
+            await manifestReader.return();
+        }
+        const preserved = tableCount < schema.length ? new Set(tables.slice(-4)) : new Set();
         for (const { name } of [...schema].reverse()) {
+            if (preserved.has(name)) continue;
             await connection.query(`DELETE FROM ${mysql.escapeId(name)}`);
         }
         await applyRows(connection, schema, readRows(path, compressed, schema));

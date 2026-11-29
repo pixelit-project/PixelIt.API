@@ -46,6 +46,18 @@ stub('../libs/pixelItRepo', {
     saveBMP: async body => { saves++; await save(body); },
     saveTelemetry: async body => { saves++; await save(body); },
 });
+const flowQueries = [];
+const flowSubmissions = [];
+stub('../libs/flowRepo', {
+    submit: async flow => {
+        flowSubmissions.push(flow);
+        return flowSubmissions.length;
+    },
+    list: async query => {
+        flowQueries.push(query);
+        return { flows: [], more: false };
+    },
+});
 stub('fast-geoip', { lookup: async () => { lookups++; return null; } });
 process.env.API_GLOBAL_LIMIT_MAX = '100';
 delete process.env.API_RATING_LIMIT_MAX;
@@ -315,4 +327,61 @@ test('successful requests to both ID endpoints count on cache hits, unlike other
     } finally {
         foundBitmap = null;
     }
+});
+
+test('Flow Gallery lists both formats by default and validates explicit type filters', async () => {
+    for (const [query, type] of [['', ''], ['?type=universal', 'universal'], ['?type=node-red', 'node-red'], ['?type=home-assistant', 'home-assistant']]) {
+        assert.equal((await request('/api/flows' + query)).status, 200);
+        assert.equal(flowQueries.at(-1).type, type);
+    }
+    const count = flowQueries.length;
+    assert.equal((await request('/api/flows?type=other')).status, 400);
+    assert.equal((await request('/api/flows?type=universal&type=node-red')).status, 400);
+    assert.equal(flowQueries.length, count);
+});
+
+test('native Home Assistant submissions are stored as portable recipes and validated before review', async () => {
+    const automation = {
+        triggers: [{ trigger: 'time', at: '23:59:00', id: 'countdown' }],
+        actions: [{ action: 'pixelit.show_alert', target: { entity_id: 'light.private_display' }, data: { message: 'Hello', duration: 2 } }],
+    };
+    const metadata = { name: 'Countdown', description: 'New Year', author: 'Community' };
+    const post = body => request('/api/flows', { ...metadata, ...body });
+    const response = await post({ homeAssistant: JSON.stringify(automation), status: 'published' });
+    assert.equal(response.status, 201);
+    assert.equal(JSON.parse(response.text).status, 'pending');
+    assert.equal(flowSubmissions.at(-1).status, 'pending');
+    assert.equal(flowSubmissions.at(-1).recipe.platform, 'home-assistant');
+    assert.match(flowSubmissions.at(-1).recipe.yaml, /light\.pixelit/);
+    assert.doesNotMatch(flowSubmissions.at(-1).recipe.yaml, /private_display/);
+    const count = flowSubmissions.length;
+    automation.actions[0].action = 'light.turn_off';
+    assert.equal((await post({ homeAssistant: JSON.stringify(automation) })).status, 400);
+    assert.equal(flowSubmissions.length, count);
+});
+
+test('universal screens publish after validation and native Node-RED alerts require approval', async () => {
+    const metadata = { name: 'Manual alert', description: 'Shows text', author: 'Example' };
+    const post = body => request('/api/flows', { ...metadata, ...body });
+    const screen = { text: { textString: 'Hello' } };
+    const universal = await post({ screen, status: 'pending' });
+    assert.equal(universal.status, 201);
+    assert.equal(JSON.parse(universal.text).status, 'published');
+    assert.equal(flowSubmissions.at(-1).status, 'published');
+    const nodeRed = [
+        { id: 'tab', type: 'tab' },
+        { id: 'start', z: 'tab', type: 'inject', props: [{ p: 'payload' }], payloadType: 'str', payload: 'Hello', wires: [['init']] },
+        { id: 'init', z: 'tab', type: 'Screen Init', induration: '5', wires: [['text']] },
+        { id: 'text', z: 'tab', type: 'Text', intextString: '{{msg.payload}}', inbigFont: 'false', inscrollText: 'auto', incenterText: 'true', incolorHex: '#FFFFFF', wires: [['alert']] },
+        { id: 'alert', z: 'tab', type: 'Alert Screen', wires: [['core']] },
+        { id: 'core', z: 'tab', type: 'Core', wires: [[]] },
+    ];
+    const native = await post({ nodeRed, status: 'published' });
+    assert.equal(native.status, 201);
+    assert.equal(JSON.parse(native.text).status, 'pending');
+    assert.equal(flowSubmissions.at(-1).status, 'pending');
+
+    const count = flowSubmissions.length;
+    assert.equal((await post({ screen: { sleepMode: true } })).status, 400);
+    assert.equal(flowSubmissions.length, count);
 });

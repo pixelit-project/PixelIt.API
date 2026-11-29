@@ -1,0 +1,42 @@
+# Flow Gallery
+
+The gallery stores PixelIt screen objects and native Node-RED or Home Assistant alert recipes.
+Universal screens are published after validation. Native flows stay private
+until a moderator publishes them. The gallery uses the
+same database, moderator sessions, and write rate limits as the Pixel Gallery.
+
+- `GET /api/flows` returns up to 12 published flows and a `more` flag. Pass
+  `search`, `motion`, `sort` and `offset` to browse. Set `type` to `universal` or
+  `node-red` or `home-assistant` to filter by format. The optional
+  `X-PixelIt-Rating-UUID` header adds the connected device's vote.
+- `POST /api/flows` accepts `name`, `description`, `author`, and either a
+  `screen` with an optional `duration` in whole seconds, a `nodeRed` array,
+  or a `homeAssistant` string containing YAML or JSON.
+  The response contains the flow ID and a status of `published` or `pending`.
+  The API derives the status from the validated content.
+- `POST /api/flows/:id/rating` accepts `stars` from 1 to 5, with the same
+  UUID header as Pixel Gallery. A new vote replaces that device's previous vote.
+- `POST /api/flows/:id/report` accepts a `reason` of up to 1,000 characters.
+  Only one unresolved report is kept per published flow.
+
+Review submissions and reports under **Flow moderation** in the admin UI.
+Moderators can publish or reject submissions and dismiss reports, hide reported
+flows, or restore hidden flows. Decisions are stored in the flow audit table.
+Database backups include flows, votes, reports and decisions. Restoring a backup
+from before Flow Gallery preserves these tables.
+
+A supported native Node-RED alert uses Inject, Screen Init, Text, Alert Screen
+and Core, with optional Debug and an optional known font-normalization step.
+The API parses the graph without executing nodes, derives the default screen
+and duration, and discards Core settings and auxiliary nodes from the upload.
+The WebUI generates the native export with a fresh Core node.
+
+For Home Assistant, the gallery supports time-triggered automations and
+standalone Choose options with PixelIt text alerts. A Choose option requires
+the referenced trigger IDs in its parent automation. Supported flow controls
+include trigger, light state and time-template conditions, Choose, delays, and
+repeat-while blocks with a bounded repeat index and a final delay. Templates are
+limited to supported time comparisons, the two-digit seconds countdown, and
+literal color lists with the random filter. The API parses config as data and
+never runs it. A shared template targets a single display. Both actions and
+state conditions use the placeholder `light.pixelit` in the exported YAML.

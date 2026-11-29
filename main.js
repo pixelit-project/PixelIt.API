@@ -11,6 +11,7 @@ const moderationRepo = require('./libs/moderationRepo');
 const { apiLimiter } = require('./libs/rateLimit');
 const startServer = require('./libs/startServer');
 const migrate = require('./libs/migrations');
+const { registerFlowRoutes, registerFlowAdminRoutes } = require('./routes/flows');
 const registerBitmapRoutes = require('./routes/bitmaps');
 const registerTelemetryRoutes = require('./routes/telemetry');
 const registerStatisticsRoutes = require('./routes/statistics');
@@ -42,14 +43,18 @@ app.use(cors());
 app.use('/api/', apiLimiter);
 
 registerBitmapRoutes(app);
+registerFlowRoutes(app);
 registerTelemetryRoutes(app);
 registerStatisticsRoutes(app);
 registerReleaseRoutes(app);
 const telegramNotifications = registerModerationRoutes(app, moderationRepo, cache);
+registerFlowAdminRoutes(app);
 
 app.use((error, req, res, next) => {
     const route = req.path.toLowerCase().replace(/\/+$/, '');
-    if (route === '/api/icon-ratings') {
+    if (/^\/api\/(?:admin\/)?flows(?:\/|$)/.test(route)) {
+        log.error('Flow gallery: request failed; details suppressed.', { sourceIP: tools.getIPFromRequest(req) });
+    } else if (route === '/api/icon-ratings') {
         log.error('Icon ratings: request failed; details suppressed.', { sourceIP: tools.getIPFromRequest(req) });
     } else if (route === '/api/telegram/webhook') {
         // Parser errors may contain the incoming body, including one-time linking codes.

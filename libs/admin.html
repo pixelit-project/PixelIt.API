@@ -19,6 +19,7 @@
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/></svg>
                     <span>Icon reports</span>
                 </button>
+                <button id="flows-tab" class="nav-item" aria-pressed="false">Flow moderation</button>
                 <button id="statistics-tab" class="nav-item" aria-pressed="false" disabled>
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5m5 5V5m5 11V8"/></svg>
                     <span>Statistics</span>
@@ -150,6 +151,11 @@
                         PixelIt Gallery
                         <span>Hidden icons can be restored. Downloaded copies remain on devices.</span>
                     </footer>
+                </div>
+                <div id="flows-view" hidden>
+                    <p><label><input id="hidden-flows" type="checkbox"> Show hidden flows</label></p>
+                    <div id="flow-queue" class="reports" aria-live="polite"></div>
+                    <div class="load-more"><button id="more-flows" class="secondary" hidden>Load more flows</button></div>
                 </div>
                 <div id="notifications-view" hidden>
                     <div class="queue-heading">

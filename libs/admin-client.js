@@ -725,9 +725,76 @@ async function loadStatistics() {
     }
 }
 
+let flowQueueGeneration = 0;
+let flowCursor = 0;
+
+async function loadFlowQueue(append = false) {
+    const queue = getElement('flow-queue');
+    const more = getElement('more-flows');
+    const hidden = getElement('hidden-flows').checked;
+    const generation = ++flowQueueGeneration;
+    if (!append) {
+        flowCursor = 0;
+        queue.textContent = 'Loading flows…';
+    }
+    more.hidden = true;
+    try {
+        const response = await fetch(`/api/admin/flows?after=${flowCursor}&hidden=${Number(hidden)}`);
+        if (!response.ok) throw new Error('Could not load the flow queue.');
+        const { flows, more: hasMore } = await response.json();
+        if (generation !== flowQueueGeneration) return;
+        if (!append) queue.textContent = flows.length ? '' : 'No flows require review.';
+        more.hidden = !hasMore;
+        flowCursor = flows[flows.length - 1]?.id ?? flowCursor;
+        for (const flow of flows) {
+            const card = document.createElement('article');
+            card.className = 'telemetry-card';
+            const heading = document.createElement('h3');
+            heading.textContent = `#${flow.id} · ${flow.name}`;
+            const detail = document.createElement('p');
+            detail.textContent = `${flow.author} · ${flow.description}`;
+            const report = document.createElement('p');
+            report.textContent = flow.reason || 'Awaiting publication';
+            const payload = document.createElement('pre');
+            payload.style.whiteSpace = 'pre-wrap';
+            payload.textContent = JSON.stringify({ screen: flow.screen, duration: flow.duration, recipe: flow.recipe }, null, 2);
+            const actions = document.createElement('div');
+            actions.className = 'telegram-actions';
+            const actionsByStatus = {
+                pending: [['Publish', 'publish'], ['Reject', 'reject']],
+                published: [['Dismiss report', 'dismiss'], ['Hide flow', 'block']],
+                blocked: [['Restore flow', 'restore']],
+            };
+            for (const [label, decision] of actionsByStatus[flow.status]) {
+                const button = document.createElement('button');
+                button.textContent = label;
+                button.className = 'secondary';
+                button.onclick = async () => {
+                    for (const control of actions.children) control.disabled = true;
+                    try {
+                        const result = await fetch(`/api/admin/flows/${flow.id}/${decision}`, { method: 'POST' });
+                        if (!result.ok) throw new Error('Could not apply the decision. Refresh and try again.');
+                        await loadFlowQueue();
+                    } catch (error) {
+                        report.textContent = error.message;
+                        for (const control of actions.children) control.disabled = false;
+                    }
+                };
+                actions.append(button);
+            }
+            card.append(heading, detail, report, payload, actions);
+            queue.append(card);
+        }
+    } catch (error) {
+        if (generation === flowQueueGeneration) queue.textContent = error.message;
+    }
+}
+
 function showView(view) {
     currentView = view;
     const statisticsVisible = view === 'statistics';
+    getElement('flows-view').hidden = view !== 'flows';
+    getElement('flows-tab').setAttribute('aria-pressed', String(view === 'flows'));
     getElement('moderation-view').hidden = view !== 'reports';
     getElement('moderators-view').hidden = view !== 'moderators';
     getElement('audit-view').hidden = !['moderation-audit', 'admin-audit'].includes(view);
@@ -744,6 +811,7 @@ function showView(view) {
     getElement('statistics-tab').setAttribute('aria-pressed', String(statisticsVisible));
     const titles = {
         backup: ['Backup & Restore', 'Export or restore the API database.'],
+        flows: ['Flow moderation', 'Review submissions and reports.'],
         reports: ['Icon reports', 'Review reports and manage icons.'],
         statistics: ['Statistics', 'An overview of device activity and distributions.'],
         moderators: ['Moderators', 'Add moderators and manage access.'],
@@ -767,8 +835,15 @@ getElement('refresh').onclick = function refreshCurrentView() {
         moderators: loadModerators,
         statistics: () => activeStatisticsTab.load(),
         reports: loadReports,
+        flows: loadFlowQueue,
     };
     loaders[currentView]?.();
+};
+getElement('hidden-flows').onchange = () => loadFlowQueue();
+getElement('more-flows').onclick = () => loadFlowQueue(true);
+getElement('flows-tab').onclick = () => {
+    showView('flows');
+    loadFlowQueue();
 };
 getElement('reports-tab').onclick = () => showView('reports');
 getElement('statistics-tab').onclick = () => {
