@@ -1,8 +1,7 @@
 # Flow Gallery
 
 The gallery stores PixelIt screen objects and native Node-RED or Home Assistant alert recipes.
-Universal screens are published after validation. Native flows stay private
-until a moderator publishes them. The gallery uses the
+Universal and native flows are published after validation. The gallery uses the
 same database, moderator sessions, and write rate limits as the Pixel Gallery.
 
 - `GET /api/flows` returns up to 12 published flows and a `more` flag. Pass
@@ -12,8 +11,9 @@ same database, moderator sessions, and write rate limits as the Pixel Gallery.
 - `POST /api/flows` accepts `name`, `description`, `author`, and either a
   `screen` with an optional `duration` in whole seconds, a `nodeRed` array,
   or a `homeAssistant` string containing YAML or JSON.
-  The response contains the flow ID and a status of `published` or `pending`.
-  The API derives the status from the validated content.
+  The response contains the flow ID and a status of `published`.
+- `POST /api/flows/preview` accepts the same source fields as a submission and
+  returns preview data without publishing the flow.
 - `POST /api/flows/:id/rating` accepts `stars` from 1 to 5, with the same
   UUID header as Pixel Gallery. A new vote replaces that device's previous vote.
 - `POST /api/flows/:id/report` accepts a `reason` of up to 1,000 characters.
@@ -22,7 +22,8 @@ same database, moderator sessions, and write rate limits as the Pixel Gallery.
 Review submissions and reports under **Flow moderation** in the admin UI.
 Expand the code section to see highlighted JSON or Home Assistant YAML.
 Connected moderators receive grouped [Telegram notifications](telegram.md)
-for new reports and native submissions awaiting approval.
+for new reports. Entries waiting for approval from earlier releases remain
+in the review queue.
 Moderators can publish or reject submissions and dismiss reports, hide reported
 flows, or restore hidden flows. Decisions are stored in the flow audit table.
 Database backups include flows, votes, reports and decisions. Restoring a backup
@@ -50,9 +51,11 @@ limited to supported time comparisons, the seconds, New Year and Christmas count
 literal color lists with the random filter. The API parses config as data and
 never runs it. A shared template targets a single display. Both actions and
 state conditions use the placeholder `light.pixelit` in the exported YAML.
-A standalone `set_screen` action may use `{{ pixelit_display }}` as its input target.
+Weather icon maps with literal IDs and a numeric fallback and a temperature
+message from a sensor are also supported. A standalone `set_screen` action may use `{{ pixelit_display }}` as its input target.
 Its recipe includes an example preview with static sample text and a Gallery
 icon ID when configured. An icon template can use two literal IDs selected
 by a day-of-month countdown. The preview uses the ID for the days before
-the countdown date. The WebUI resolves that ID through the shared
-`GetBMPAll` catalogue.
+the countdown date. For a weather map, it tries the fallback ID first and
+then the remaining IDs. The WebUI resolves candidates through the shared
+`GetBMPAll` catalogue and displays a red X if none are available.

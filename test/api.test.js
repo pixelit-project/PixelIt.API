@@ -340,17 +340,16 @@ test('Flow Gallery lists both formats by default and validates explicit type fil
     assert.equal(flowQueries.length, count);
 });
 
-test('native Home Assistant submissions are stored as portable recipes and validated before review', async () => {
+test('native Home Assistant automations are validated and published directly', async () => {
     const automation = {
         triggers: [{ trigger: 'time', at: '23:59:00', id: 'countdown' }],
         actions: [{ action: 'pixelit.show_alert', target: { entity_id: 'light.private_display' }, data: { message: 'Hello', duration: 2 } }],
     };
     const metadata = { name: 'Countdown', description: 'New Year', author: 'Community' };
     const post = body => request('/api/flows', { ...metadata, ...body });
-    const response = await post({ homeAssistant: JSON.stringify(automation), status: 'published' });
+    const response = await post({ homeAssistant: JSON.stringify(automation), status: 'pending' });
     assert.equal(response.status, 201);
-    assert.equal(JSON.parse(response.text).status, 'pending');
-    assert.equal(flowSubmissions.at(-1).status, 'pending');
+    assert.equal(JSON.parse(response.text).status, 'published');
     assert.equal(flowSubmissions.at(-1).recipe.platform, 'home-assistant');
     assert.match(flowSubmissions.at(-1).recipe.yaml, /light\.pixelit/);
     assert.doesNotMatch(flowSubmissions.at(-1).recipe.yaml, /private_display/);
@@ -365,14 +364,13 @@ test('native Home Assistant submissions are stored as portable recipes and valid
     assert.equal(flowSubmissions.length, count);
 });
 
-test('universal screens publish after validation and native Node-RED alerts require approval', async () => {
+test('universal screens and native Node-RED alerts publish after validation', async () => {
     const metadata = { name: 'Manual alert', description: 'Shows text', author: 'Example' };
     const post = body => request('/api/flows', { ...metadata, ...body });
     const screen = { text: { textString: 'Hello' } };
     const universal = await post({ screen, status: 'pending' });
     assert.equal(universal.status, 201);
     assert.equal(JSON.parse(universal.text).status, 'published');
-    assert.equal(flowSubmissions.at(-1).status, 'published');
     const nodeRed = [
         { id: 'tab', type: 'tab' },
         { id: 'start', z: 'tab', type: 'inject', props: [{ p: 'payload' }], payloadType: 'str', payload: 'Hello', wires: [['init']] },
@@ -381,17 +379,17 @@ test('universal screens publish after validation and native Node-RED alerts requ
         { id: 'alert', z: 'tab', type: 'Alert Screen', wires: [['core']] },
         { id: 'core', z: 'tab', type: 'Core', wires: [[]] },
     ];
-    const native = await post({ nodeRed, status: 'published' });
+    const native = await post({ nodeRed, status: 'pending' });
     assert.equal(native.status, 201);
-    assert.equal(JSON.parse(native.text).status, 'pending');
-    assert.equal(flowSubmissions.at(-1).status, 'pending');
+    assert.equal(JSON.parse(native.text).status, 'published');
+    assert.equal(flowSubmissions.at(-1).recipe.usesPayload, true);
 
     const count = flowSubmissions.length;
     assert.equal((await post({ screen: { sleepMode: true } })).status, 400);
     assert.equal(flowSubmissions.length, count);
 });
 
-test('standalone set_screen action enters the native moderation queue', async () => {
+test('standalone set_screen publishes as a native flow', async () => {
     const action = {
         action: 'pixelit.set_screen',
         target: { entity_id: '{{ pixelit_display }}' },
@@ -402,7 +400,7 @@ test('standalone set_screen action enters the native moderation queue', async ()
         homeAssistant: JSON.stringify(action),
     });
     assert.equal(submission.status, 201);
-    assert.equal(JSON.parse(submission.text).status, 'pending');
+    assert.equal(JSON.parse(submission.text).status, 'published');
     assert.equal(flowSubmissions.at(-1).recipe.kind, 'action');
     assert.match(flowSubmissions.at(-1).recipe.yaml, /entity_id: light\.pixelit/);
 });
@@ -425,4 +423,27 @@ test('static Home Assistant alerts publish as universal flows with embedded icon
     } finally {
         foundBitmap = null;
     }
+});
+
+test('preview returns a normalized screen without publishing or revealing the source recipe', async () => {
+    const count = flowSubmissions.length;
+    const response = await request('/api/flows/preview', {
+        homeAssistant: JSON.stringify({
+            action: 'pixelit.set_screen',
+            target: { entity_id: 'light.private_display' },
+            data: { name: 'Weather', message: 'Sunny', icon: 42 },
+        }),
+    });
+    assert.equal(response.status, 200);
+    const { flow } = JSON.parse(response.text);
+    assert.equal(flow.recipe.platform, 'home-assistant');
+    assert.equal(flow.recipe.preview.iconId, 42);
+    assert.equal(flow.recipe.preview.text.textString, 'Sunny');
+    assert.equal(flow.recipe.yaml, undefined);
+    assert.doesNotMatch(response.text, /private_display/);
+    assert.equal(flowSubmissions.length, count);
+
+    const invalid = await request('/api/flows/preview', { screen: { sleepMode: true } });
+    assert.equal(invalid.status, 400);
+    assert.equal(flowSubmissions.length, count);
 });

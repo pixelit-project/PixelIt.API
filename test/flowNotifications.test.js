@@ -5,6 +5,7 @@ const calls = [];
 let duplicate = false;
 let counterFails = false;
 let reviewRow;
+let lastInsert;
 const connection = {
     beginTransaction: async () => calls.push('begin'),
     commit: async () => calls.push('commit'),
@@ -19,6 +20,7 @@ const connection = {
             return [[reviewRow ?? { id: 1 }]];
         } else {
             calls.push('insert');
+            lastInsert = sql;
         }
         return [{ insertId: 1, affectedRows: duplicate ? 0 : 1 }];
     },
@@ -33,13 +35,13 @@ require.cache[mysql] = {
 const repo = require('../libs/flowRepo');
 const flow = { name: 'New Year', screen: {}, recipe: null, duration: 0 };
 
-test('only native submissions awaiting approval enqueue moderation notifications', async () => {
-    calls.length = 0;
-    await repo.submit({ ...flow, status: 'published' });
-    assert.deepEqual(calls, ['insert']);
-    calls.length = 0;
-    await repo.submit({ ...flow, status: 'pending' });
-    assert.deepEqual(calls, ['begin', 'insert', 'notify', 'commit', 'release']);
+test('all valid flow submissions publish without enqueuing moderation notifications', async () => {
+    for (const recipe of [null, { platform: 'home-assistant' }, { usesPayload: true }]) {
+        calls.length = 0;
+        await repo.submit({ ...flow, recipe });
+        assert.deepEqual(calls, ['insert']);
+        assert.match(lastInsert, /VALUES \(\?, \?, \?, \?, \?, \?, \?, 'published'\)/);
+    }
 });
 
 test('flow reports notify only on first insert and roll back if enqueue fails', async () => {

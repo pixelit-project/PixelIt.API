@@ -198,3 +198,35 @@ test('alerts with runtime templates and named screen saves retain native behavio
         assert.deepEqual(yaml.load(flow.recipe.yaml).data, action.data);
     }
 });
+
+const weatherAction = `
+action: pixelit.set_screen
+target:
+  entity_id: '{{pixelit_display}}'
+data:
+  name: nr_weather_temp
+  duration: 5
+  transition: pixel_dissolve
+  message: '{{ states(''sensor.tr_sensor_temphum_temperature'',) ~ ''°'' }}'
+  icon: >-
+    {{
+    ({'sunny':2503,'clear-night':560,'partlycloudy':552,'cloudy':554,'rainy':556,'pouring':555,'lightning':557,'lightning-rainy':557,'snowy':558,'snowy-rainy':558,'fog':559}).get(states('weather.forecast_home'),
+    554) }}
+  icon_animation_delay: 200
+  icon_limit_loops: 0
+  scroll: 'off'
+  show: '{{ is_number(states(''sensor.tr_sensor_temphum_temperature'')) }}'
+alias: Screen speichern · Temperatur mit Wettersymbol
+`;
+
+test('preserves a weather map and extracts only literal icon IDs', () => {
+    const result = importHomeAssistant(weatherAction);
+    assert.equal(result.recipe.kind, 'action');
+    assert.equal(result.recipe.preview.text.textString, '21°');
+    assert.equal(result.recipe.preview.iconId, 554);
+    assert.deepEqual(result.recipe.preview.iconIds, [554, 2503, 560, 552, 556, 555, 557, 558, 559]);
+    assert.deepEqual(yaml.load(result.recipe.yaml).data, yaml.load(weatherAction).data);
+    assert.equal(importHomeAssistant(weatherAction.replace('2503', 'states("sensor.icon")')), null);
+    assert.equal(importHomeAssistant(weatherAction.replace('554) }}', '0) }}')), null);
+    assert.equal(importHomeAssistant('action: pixelit.set_screen\ntarget: {entity_id: light.pixelit}\ndata: {name: test, message: hello, show: 5}'), null);
+});

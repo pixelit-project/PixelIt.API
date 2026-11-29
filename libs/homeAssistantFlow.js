@@ -36,7 +36,7 @@ function inRange(value, low, high) {
 }
 
 function expression(value) {
-    return typeof value === 'string' && value.trim().match(/^{{\s*([^{}]+?)\s*}}$/s)?.[1];
+    return typeof value === 'string' ? value.trim().match(/^{{\s*([^{}]+?)\s*}}$/s)?.[1] : undefined;
 }
 
 function safeConditionTemplate(value, allowRepeat = true) {
@@ -72,12 +72,33 @@ function daysRemainingMessage(value) {
         && /^(['"])[a-z0-9_.-]{1,24}\1$/i.test(choice.after));
 }
 
-function previewIconId(value) {
-    if (inRange(value, 1, 2147483647)) return value;
+function iconIds(value) {
+    if (inRange(value, 1, 2147483647)) return [value];
     const choice = dayChoice(value);
-    if (!choice || ![choice.before, choice.after].every(id => /^\d{1,10}$/.test(id)
-        && inRange(Number(id), 1, 2147483647))) return null;
-    return Number(choice.before);
+    if (choice && [choice.before, choice.after].every(id => /^\d{1,10}$/.test(id)
+        && inRange(Number(id), 1, 2147483647))) return [...new Set([Number(choice.before), Number(choice.after)])];
+
+    if (typeof value !== 'string' || value.length > 4096) return [];
+    // Recognize a literal state-to-icon map. Never evaluate the template or resolve a Home Assistant entity.
+    const map = value.trim().match(/^{{\s*\(\s*{([^{}]+)}\s*\)\.get\(\s*states\(\s*(['"])(?:weather|sensor|input_select)\.[a-z0-9_]+\2\s*,?\s*\)\s*,\s*(\d{1,10})\s*,?\s*\)\s*}}$/s);
+    if (!map) return [];
+    const ids = [Number(map[3])];
+    const entries = map[1].trim().replace(/,$/, '').split(',');
+    if (entries.length > 32) return [];
+    for (const entry of entries) {
+        const pair = entry.trim().match(/^(['"])[a-z0-9_. -]{1,64}\1\s*:\s*(\d{1,10})$/i);
+        if (!pair) return [];
+        ids.push(Number(pair[2]));
+    }
+    return ids.every(id => inRange(id, 1, 2147483647)) ? [...new Set(ids)] : [];
+}
+
+function temperatureMessage(value) {
+    return Boolean(expression(value)?.match(/^states\(\s*(['"])sensor\.[a-z0-9_]+\1\s*,?\s*\)\s*~\s*(['"])°(?:[CF])?\2$/));
+}
+
+function numericSensorCondition(value) {
+    return Boolean(expression(value)?.match(/^is_number\(\s*states\(\s*(['"])sensor\.[a-z0-9_]+\1\s*,?\s*\)\s*\)$/));
 }
 
 function safeMessage(value) {
@@ -86,7 +107,7 @@ function safeMessage(value) {
     const body = expression(value);
     if (!body) return false;
     const compact = body.replace(/\s+/g, '').replace(/(["'])(%02d(?::%02d)?)\1/g, "'$2'");
-    return daysRemainingMessage(value) || compact === "'%02d'|format(60-now().second)"
+    return temperatureMessage(value) || daysRemainingMessage(value) || compact === "'%02d'|format(60-now().second)"
         || compact === "(((31-now().day)|string)if(31-now().day)>0else'%02d:%02d'|format((23-now().hour),(59-now().minute)))";
 }
 
@@ -100,7 +121,7 @@ function screenAction(action, state, isAlert) {
             && validScreen(data.screen)
             && !includesTemplate.test(JSON.stringify(data.screen))
             && (data.duration === undefined || inRange(data.duration, 1, 86400))
-            && (data.show === undefined || typeof data.show === 'boolean' || safeConditionTemplate(data.show, false))
+            && (data.show === undefined || typeof data.show === 'boolean' || safeConditionTemplate(data.show, false) || numericSensorCondition(data.show))
             && actionTarget(action, state);
     }
     if (!fields(data, [
@@ -112,11 +133,11 @@ function screenAction(action, state, isAlert) {
         || (data.duration !== undefined && !inRange(data.duration, 1, 86400))
         || (data.transition !== undefined && !screenTransitions.has(data.transition))
         || (data.color !== undefined && !safeColor(data.color))
-        || (data.icon !== undefined && previewIconId(data.icon) === null)
+        || (data.icon !== undefined && !iconIds(data.icon).length)
         || (data.icon_animation_delay !== undefined && !inRange(data.icon_animation_delay, 10, 60000))
         || (data.icon_limit_loops !== undefined && !inRange(data.icon_limit_loops, 0, 2147483647))
         || (data.scroll !== undefined && !['auto', 'off', 'always'].includes(data.scroll))
-        || (data.show !== undefined && typeof data.show !== 'boolean' && !safeConditionTemplate(data.show, false))) return false;
+        || (data.show !== undefined && typeof data.show !== 'boolean' && !safeConditionTemplate(data.show, false) && !numericSensorCondition(data.show))) return false;
     return actionTarget(action, state);
 }
 
@@ -230,7 +251,8 @@ function screenExample(data) {
         const template = expression(data.message);
         let textString = data.message;
         if (template) {
-            if (daysRemainingMessage(data.message)) textString = '5';
+            if (temperatureMessage(data.message)) textString = '21' + expression(data.message).match(/°[CF]?/)[0];
+            else if (daysRemainingMessage(data.message)) textString = '5';
             else textString = template.includes('now().day') ? '02:15' : '42';
         }
         example.text = {
@@ -242,7 +264,9 @@ function screenExample(data) {
         };
     }
     if (data.icon !== undefined) {
-        example.iconId = previewIconId(data.icon);
+        const candidates = iconIds(data.icon);
+        example.iconId = candidates[0];
+        if (candidates.length > 1) example.iconIds = candidates;
         example.iconAnimationDelay = data.icon_animation_delay ?? 100;
         example.iconLimitLoops = data.icon_limit_loops ?? 0;
     }
@@ -250,7 +274,7 @@ function screenExample(data) {
 }
 
 function portableAlert(data) {
-    if ([data.message, data.color, data.icon].some(value => expression(value))) return null;
+    if ([data.message, data.color, data.icon].some(value => typeof value === 'string' && includesTemplate.test(value))) return null;
     if (data.screen) return { screen: data.screen, duration: data.duration ?? 10, recipe: null };
     const { text, iconId, iconAnimationDelay, iconLimitLoops } = screenExample(data);
     const screen = text ? { text } : {};
@@ -327,7 +351,10 @@ function importHomeAssistant(source) {
 
 function withHomeAssistantPreview(flow) {
     const { recipe } = flow;
-    if (recipe?.platform !== 'home-assistant' || recipe.kind !== 'action' || recipe.preview) return flow;
+    if (recipe?.platform !== 'home-assistant' || recipe.kind !== 'action') return flow;
+    const hasLegacyIcon = recipe.preview?.iconId && !recipe.preview.iconIds
+        && /^icon:[ \t]*(?:['"]?{{|[>|])/m.test(recipe.yaml);
+    if (recipe.preview && !hasLegacyIcon) return flow;
     const preview = importHomeAssistant(recipe.yaml)?.recipe.preview;
     return preview ? { ...flow, recipe: { ...recipe, preview } } : flow;
 }

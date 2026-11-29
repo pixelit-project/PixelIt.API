@@ -17,6 +17,29 @@ function validId(id) {
     return Number.isInteger(id) && id > 0 && id <= 4294967295;
 }
 
+async function readFlowSource(body) {
+    const { nodeRed, homeAssistant, screen, duration } = body;
+    if ([nodeRed, homeAssistant, screen].filter(value => value !== undefined).length !== 1) {
+        return { error: 'Submit one source per flow.' };
+    }
+    let content = homeAssistant !== undefined ? importHomeAssistant(homeAssistant)
+        : nodeRed !== undefined ? importNodeRed(nodeRed)
+            : { screen, duration: duration ?? 0, recipe: null };
+    if (content?.icon) {
+        content = await resolvePortableAlertIcon(content, bitmapRepo.getBMPByID);
+        if (!content) return { error: 'That Gallery icon is unavailable or exceeds the portable screen limits.' };
+    }
+    if (!content || (!content.recipe?.platform && !validScreen(content.screen))
+        || !Number.isInteger(content.duration) || content.duration < 0 || content.duration > 86400) {
+        return {
+            error: homeAssistant !== undefined
+                ? 'Use a supported PixelIt screen or alert action, or a complete Home Assistant automation with top-level triggers and actions.'
+                : 'Use a supported PixelIt screen or manual Node-RED text alert.',
+        };
+    }
+    return { content };
+}
+
 function registerFlowRoutes(app) {
     app.get('/api/flows', asyncRoute(async (req, res) => {
         const uuid = req.get('X-PixelIt-Rating-UUID') ?? null;
@@ -37,38 +60,31 @@ function registerFlowRoutes(app) {
         res.json({ ...result, flows: result.flows.map(withHomeAssistantPreview) });
     }));
 
+    app.post('/api/flows/preview', asyncRoute(async (req, res) => {
+        const { content, error } = await readFlowSource(req.body || {});
+        if (error) return res.status(400).json({ error });
+        const preview = content.recipe?.platform === 'home-assistant'
+            ? (content.recipe.preview ? { recipe: { platform: 'home-assistant', preview: content.recipe.preview } } : null)
+            : { screen: content.screen };
+        res.set('Cache-Control', 'no-store').json({ flow: preview });
+    }));
+
     app.post('/api/flows', saveBitmapLimiter, asyncRoute(async (req, res) => {
-        const { nodeRed, homeAssistant, name: rawName, description: rawDescription, author: rawAuthor } = req.body || {};
+        const { name: rawName, description: rawDescription, author: rawAuthor } = req.body || {};
         const name = field(rawName, 64);
         const description = field(rawDescription, 240);
         const author = field(rawAuthor, 64);
         if (!name || !description || !author) {
             return res.status(400).json({ error: 'Enter a name, author and description within the stated limits.' });
         }
-        if (homeAssistant !== undefined && (nodeRed !== undefined || req.body.screen !== undefined)) {
-            return res.status(400).json({ error: 'Submit one source per flow.' });
-        }
-        let content = homeAssistant !== undefined ? importHomeAssistant(homeAssistant)
-            : nodeRed !== undefined ? importNodeRed(nodeRed)
-                : { screen: req.body?.screen, duration: req.body?.duration ?? 0, recipe: null };
-        if (content?.icon) {
-            content = await resolvePortableAlertIcon(content, bitmapRepo.getBMPByID);
-            if (!content) return res.status(400).json({ error: 'That Gallery icon is unavailable or exceeds the portable screen limits.' });
-        }
-        if (!content || (!content.recipe?.platform && !validScreen(content.screen))
-            || !Number.isInteger(content.duration) || content.duration < 0 || content.duration > 86400) {
-            const error = homeAssistant !== undefined
-                ? 'Use a supported PixelIt screen or alert action, or a complete Home Assistant automation with top-level triggers and actions.'
-                : 'Use a supported PixelIt screen or manual Node-RED text alert.';
-            return res.status(400).json({ error });
-        }
-        const status = content.recipe ? 'pending' : 'published';
+        const { content, error } = await readFlowSource(req.body || {});
+        if (error) return res.status(400).json({ error });
         const id = await repo.submit({
-            ...content, name, description, author, status,
+            ...content, name, description, author,
             animated: content.animated ?? animatedScreen(content.screen),
         });
-        log.info('Flow {flowId} submitted with status {flowStatus}.', { flowId: id, flowStatus: status });
-        res.status(201).json({ id, status });
+        log.info('Flow {flowId} published.', { flowId: id });
+        res.status(201).json({ id, status: 'published' });
     }));
 
     app.post('/api/flows/:id/rating', ratingWriteLimiter, asyncRoute(async (req, res) => {

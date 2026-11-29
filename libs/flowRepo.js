@@ -45,17 +45,13 @@ async function list({ search, motion, sort, offset, uuid, type }) {
     return { flows: rows.slice(0, 12), more: rows.length > 12 };
 }
 
-async function submit({ name, description, author, screen, animated, duration, recipe, status }) {
-    const insert = async connection => {
-        const [result] = await connection.execute(
-            `INSERT INTO pixel_it_flows (name, description, author, screen, animated, duration, recipe, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [name, description, author, JSON.stringify(screen), animated, duration, recipe ? JSON.stringify(recipe) : null, status]
-        );
-        if (status === 'pending') await enqueueModerationNotification(connection);
-        return result.insertId;
-    };
-    return status === 'pending' ? inTransaction(insert) : insert(pool);
+async function submit({ name, description, author, screen, animated, duration, recipe }) {
+    const [result] = await pool.execute(
+        `INSERT INTO pixel_it_flows (name, description, author, screen, animated, duration, recipe, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'published')`,
+        [name, description, author, JSON.stringify(screen), animated, duration, recipe ? JSON.stringify(recipe) : null]
+    );
+    return result.insertId;
 }
 
 async function inTransaction(operation) {

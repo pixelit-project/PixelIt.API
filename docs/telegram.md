@@ -66,9 +66,9 @@ revocation.
 
 ## Delivery and limits
 
-New icon reports, flow reports and native flows awaiting approval increment the
-moderation counter. Repeated reports for an item already awaiting review and
-universal screens published automatically do not increment it. Counter
+New icon and flow reports increment the moderation counter. Repeated reports
+for an item already awaiting review and newly published flows leave the
+counter unchanged. Counter
 increments commit in the same transaction as the new moderation item.
 Each connected account has one bounded counter (maximum 1,000,000).
 
