@@ -252,6 +252,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+### 2.6.1 (2026-11-29)
+
 - (o0shojo0o) Match Flow moderation to the admin design and highlight JSON and YAML.
 - (o0shojo0o) Notify Telegram moderators about new flow reports and pending approvals.
 
