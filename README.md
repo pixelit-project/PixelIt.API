@@ -252,10 +252,13 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+### 2.6.0 (2026-11-29)
+
 - (o0shojo0o) Add a moderated Flow Gallery for screens and portable Node-RED alerts.
 - (o0shojo0o) Filter flows by universal screen or native Node-RED format.
 - (o0shojo0o) Accept native Home Assistant PixelIt alert automations and Choose options.
 - (o0shojo0o) Publish validated universal screens immediately and review native flows.
+
 ### 2.5.3 (2026-11-22)
 
 - (o0shojo0o) Split admin statistics into tabs and chart daily icon rating submissions.
