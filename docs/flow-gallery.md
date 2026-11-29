@@ -20,6 +20,9 @@ same database, moderator sessions, and write rate limits as the Pixel Gallery.
   Only one unresolved report is kept per published flow.
 
 Review submissions and reports under **Flow moderation** in the admin UI.
+Expand the code section to see highlighted JSON or Home Assistant YAML.
+Connected moderators receive grouped [Telegram notifications](telegram.md)
+for new reports and native submissions awaiting approval.
 Moderators can publish or reject submissions and dismiss reports, hide reported
 flows, or restore hidden flows. Decisions are stored in the flow audit table.
 Database backups include flows, votes, reports and decisions. Restoring a backup

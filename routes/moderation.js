@@ -145,7 +145,11 @@ function registerModerationRoutes(
     }
 
     function sendAdminScript(req, res) {
-        res.type('js').send(fs.readFileSync(path.join(__dirname, '..', 'libs', 'admin-client.js'), 'utf8'));
+        const scripts = [
+            'prism-core.min.js', 'prism-json.min.js', 'prism-yaml.min.js',
+        ].map(file => require.resolve('prismjs/components/' + file));
+        scripts.push(path.join(__dirname, '..', 'libs', 'admin-client.js'));
+        res.type('js').send(scripts.map(file => fs.readFileSync(file, 'utf8')).join(';\n'));
     }
 
     function sendLoginScript(req, res) {

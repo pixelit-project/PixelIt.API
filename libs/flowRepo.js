@@ -1,4 +1,5 @@
 const mysql = require('mysql2/promise');
+const enqueueModerationNotification = require('./moderationNotifications');
 
 const pool = mysql.createPool({
     host: process.env.MYSQL_HOST,
@@ -45,22 +46,23 @@ async function list({ search, motion, sort, offset, uuid, type }) {
 }
 
 async function submit({ name, description, author, screen, animated, duration, recipe, status }) {
-    const [result] = await pool.execute(
-        `INSERT INTO pixel_it_flows (name, description, author, screen, animated, duration, recipe, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [name, description, author, JSON.stringify(screen), animated, duration, recipe ? JSON.stringify(recipe) : null, status]
-    );
-    return result.insertId;
+    const insert = async connection => {
+        const [result] = await connection.execute(
+            `INSERT INTO pixel_it_flows (name, description, author, screen, animated, duration, recipe, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [name, description, author, JSON.stringify(screen), animated, duration, recipe ? JSON.stringify(recipe) : null, status]
+        );
+        if (status === 'pending') await enqueueModerationNotification(connection);
+        return result.insertId;
+    };
+    return status === 'pending' ? inTransaction(insert) : insert(pool);
 }
 
-async function withPublishedFlow(id, operation) {
+async function inTransaction(operation) {
     const connection = await pool.getConnection();
     try {
         await connection.beginTransaction();
-        const [rows] = await connection.execute(
-            "SELECT id FROM pixel_it_flows WHERE id = ? AND status = 'published' FOR UPDATE", [id]
-        );
-        const result = rows.length ? await operation(connection) : null;
+        const result = await operation(connection);
         await connection.commit();
         return result;
     } catch (error) {
@@ -69,6 +71,15 @@ async function withPublishedFlow(id, operation) {
     } finally {
         connection.release();
     }
+}
+
+function withPublishedFlow(id, operation) {
+    return inTransaction(async connection => {
+        const [rows] = await connection.execute(
+            "SELECT id FROM pixel_it_flows WHERE id = ? AND status = 'published' FOR UPDATE", [id]
+        );
+        return rows.length ? operation(connection) : null;
+    });
 }
 
 async function rate(id, uuid, stars) {
@@ -86,10 +97,14 @@ async function rate(id, uuid, stars) {
 
 async function report(id, reason) {
     return withPublishedFlow(id, async connection => {
-        await connection.execute(
-            `INSERT INTO pixel_it_flow_reports (flow_id, reason) VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE flow_id = pixel_it_flow_reports.flow_id`, [id, reason]
+        const [inserted] = await connection.execute(
+            `INSERT INTO pixel_it_flow_reports (flow_id, reason)
+             SELECT ?, ? WHERE NOT EXISTS (
+                 SELECT 1 FROM pixel_it_flow_reports WHERE flow_id = ?
+             )`,
+            [id, reason, id]
         );
+        if (inserted.affectedRows > 0) await enqueueModerationNotification(connection);
         return true;
     });
 }

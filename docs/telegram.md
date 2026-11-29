@@ -66,14 +66,15 @@ revocation.
 
 ## Delivery and limits
 
-Only genuinely new reports increment counters; duplicate pending/approved reports
-keep the existing public 202 response and do not trigger another notification.
-Counter increments commit in the same transaction as the new report. Each connected
-account has one bounded counter (maximum 1,000,000), with no per-report delivery queue.
-Accounts start receiving notifications only for reports created after connection.
-Notifications include the number of new reports and the admin link, without report
-text, icon data, GitHub usernames or reporter information. Counts describe newly
-received reports; some may already have been processed by another moderator.
+New icon reports, flow reports and native flows awaiting approval increment the
+moderation counter. Repeated reports for an item already awaiting review and
+universal screens published automatically do not increment it. Counter
+increments commit in the same transaction as the new moderation item.
+Each connected account has one bounded counter (maximum 1,000,000).
+
+Notifications include the number of new items and the admin link. Report text,
+flow contents, account names and reporter information stay in the admin UI.
+Some items may already have been processed when the notification arrives.
 
 After startup/migrations, the server checks for pending notifications every 60 seconds,
 processing at most ten recipients per run, sequentially. At the full 101-account

@@ -256,6 +256,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 - (o0shojo0o) Filter flows by universal screen or native Node-RED format.
 - (o0shojo0o) Accept native Home Assistant PixelIt alert automations and Choose options.
 - (o0shojo0o) Publish validated universal screens immediately and review native flows.
+- (o0shojo0o) Match Flow moderation to the admin design and highlight JSON and YAML.
+- (o0shojo0o) Notify Telegram moderators about new flow reports and pending approvals.
 ### 2.5.3 (2026-11-22)
 
 - (o0shojo0o) Split admin statistics into tabs and chart daily icon rating submissions.

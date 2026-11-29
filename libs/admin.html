@@ -19,7 +19,13 @@
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/></svg>
                     <span>Icon reports</span>
                 </button>
-                <button id="flows-tab" class="nav-item" aria-pressed="false">Flow moderation</button>
+                <button id="flows-tab" class="nav-item" aria-pressed="false">
+                    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/>
+                        <path d="M6 9v6a3 3 0 0 0 3 3h6"/>
+                    </svg>
+                    <span>Flow moderation</span>
+                </button>
                 <button id="statistics-tab" class="nav-item" aria-pressed="false" disabled>
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5m5 5V5m5 11V8"/></svg>
                     <span>Statistics</span>
@@ -153,8 +159,25 @@
                     </footer>
                 </div>
                 <div id="flows-view" hidden>
-                    <p><label><input id="hidden-flows" type="checkbox"> Show hidden flows</label></p>
-                    <div id="flow-queue" class="reports" aria-live="polite"></div>
+                    <div class="queue-heading">
+                        <div>
+                            <h2>Flow queue</h2>
+                            <p>Review native submissions and reports from the Flow Gallery.</p>
+                        </div>
+                        <button id="flows-logout" class="quiet">Sign out ↗</button>
+                    </div>
+                    <div class="toolbar">
+                        <div class="tabs" role="group" aria-label="Filter flows">
+                            <button id="review-flows" aria-pressed="true">Needs review</button>
+                            <button id="hidden-flows" aria-pressed="false">Hidden</button>
+                        </div>
+                    </div>
+                    <div class="list-meta"><span id="flow-result-count" role="status"></span></div>
+                    <div id="flow-queue" class="reports"></div>
+                    <div id="flow-empty" class="empty" hidden>
+                        <span aria-hidden="true">✓</span>
+                        <h3 id="flow-empty-title"></h3>
+                    </div>
                     <div class="load-more"><button id="more-flows" class="secondary" hidden>Load more flows</button></div>
                 </div>
                 <div id="notifications-view" hidden>
@@ -167,7 +190,7 @@
                             <span class="connection-icon" aria-hidden="true">↗</span>
                             <div><span class="eyebrow">STAY IN THE LOOP</span><h3>Reports, straight to Telegram</h3></div>
                         </div>
-                        <p>Get notified about new icon reports. Multiple reports are grouped into one message. Review them in the admin UI.</p>
+                        <p>Get notified about new icon reports, flow reports and native flow submissions. New items are grouped into one message.</p>
                         <p id="telegram-status" role="status" aria-live="polite">Loading status…</p>
                         <div class="telegram-actions">
                             <button id="telegram-connect" class="primary" hidden>Connect Telegram</button>
@@ -175,7 +198,7 @@
                             <button id="telegram-disconnect" class="secondary" hidden>Disconnect</button>
                         </div>
                         <p class="settings-note">The connection link expires in five minutes. Keep it private. After starting the bot, click Refresh here. Turn off notifications here or send /stop to the bot.</p>
-                        <p class="settings-note">Telegram receives your chat ID, the number of new reports and the admin UI link. Report text is not shared.</p>
+                        <p class="settings-note">Telegram receives your chat ID, the number of new moderation items and the admin UI link.</p>
                     </article>
                 </div>
                 <div id="audit-view" hidden>
@@ -400,6 +423,6 @@
                 <p>Original RGB565 colors</p>
             </form>
         </dialog>
-        <script src="/admin/app.js" defer></script>
+        <script src="/admin/app.js" data-manual defer></script>
     </body>
 </html>

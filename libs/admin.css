@@ -1257,3 +1257,42 @@ input::placeholder {
     font-size: 12px;
     margin-top: 6px;
 }
+
+.flow-report {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+.flow-report .report-right {
+    gap: 12px;
+}
+.flow-report-reason {
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 12px;
+}
+.flow-report-reason strong {
+    display: block;
+    color: var(--muted);
+}
+.flow-code {
+    max-height: 320px;
+    overflow: auto;
+    margin: 8px 0 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-raised);
+    color: #e0e7f5;
+    font-size: 12px;
+    line-height: 1.6;
+    tab-size: 2;
+}
+.flow-code .token.property, .flow-code .token.key { color: #a9ccff; }
+.flow-code .token.string, .flow-code .token.scalar { color: #a6dfbc; }
+.flow-code .token.number, .flow-code .token.boolean, .flow-code .token.null { color: #f2c38d; }
+.flow-code .token.comment, .flow-code .token.punctuation { color: #a4afc3; }
+
+@media (max-width: 750px) {
+    .flow-report { grid-template-columns: minmax(0, 1fr); }
+    .flow-report .report-right { grid-column: 1; min-width: 0; flex-wrap: wrap; }
+}

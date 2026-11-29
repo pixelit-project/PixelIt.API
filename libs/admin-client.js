@@ -727,67 +727,117 @@ async function loadStatistics() {
 
 let flowQueueGeneration = 0;
 let flowCursor = 0;
+let flowQueueHidden = false;
+
+function renderFlowCode(flow) {
+    const isYaml = flow.recipe?.platform === 'home-assistant';
+    const language = isYaml ? 'yaml' : 'json';
+    const source = isYaml
+        ? flow.recipe.yaml
+        : JSON.stringify({ screen: flow.screen, duration: flow.duration, ...(flow.recipe ? { recipe: flow.recipe } : {}) }, null, 2);
+    const details = createElement('details', 'report-details');
+    const summary = createElement('summary', '', isYaml ? 'Show Home Assistant YAML' : 'Show flow JSON');
+    details.append(summary);
+    details.addEventListener('toggle', () => {
+        if (!details.open || details.querySelector('pre')) return;
+        const pre = createElement('pre', 'flow-code');
+        pre.tabIndex = 0;
+        const code = createElement('code', 'language-' + language, source);
+        pre.append(code);
+        details.append(pre);
+        if (window.Prism) window.Prism.highlightElement(code);
+    });
+    return details;
+}
+
+function renderFlowCard(flow) {
+    const card = createElement('article', 'report flow-report');
+    const body = createElement('div', 'report-body');
+    const format = flow.recipe?.platform === 'home-assistant' ? 'Native Home Assistant'
+        : flow.recipe ? 'Native Node-RED' : 'Universal screen';
+    body.append(
+        createElement('h3', '', flow.name),
+        createElement('p', 'report-id', 'FLOW #' + flow.id + ' / ' + format),
+        createElement('p', 'reason', flow.description),
+        createElement('p', 'report-bottom', 'Submitted by ' + flow.author)
+    );
+    if (flow.reason) {
+        const reason = createElement('p', 'reason flow-report-reason');
+        reason.append(createElement('strong', '', 'Report reason'), document.createTextNode(flow.reason));
+        body.append(reason);
+    }
+    body.append(renderFlowCode(flow));
+
+    const status = {
+        pending: { label: 'Pending approval', color: 'pending', actions: [['Publish', 'publish', 'primary'], ['Reject', 'reject', 'danger']] },
+        published: { label: 'Reported', color: 'pending', actions: [['Dismiss report', 'dismiss', 'secondary'], ['Hide flow', 'block', 'danger']] },
+        blocked: { label: 'Hidden', color: 'approved', actions: [['Restore flow', 'restore', 'secondary']] },
+    }[flow.status];
+    const right = createElement('div', 'report-right');
+    const badge = createElement('span', 'badge ' + status.color);
+    badge.append(createElement('i', 'dot ' + status.color), document.createTextNode(status.label));
+    const actions = createElement('div', 'actions');
+    for (const [label, decision, style] of status.actions) {
+        const button = createElement('button', style, label);
+        button.onclick = async () => {
+            for (const control of actions.children) control.disabled = true;
+            showMessage('');
+            try {
+                await requestAdmin(`flows/${flow.id}/${decision}`, {});
+                await loadFlowQueue();
+            } catch (error) {
+                showMessage(error.message, true);
+                for (const control of actions.children) control.disabled = false;
+            }
+        };
+        actions.append(button);
+    }
+    right.append(badge, actions);
+    card.append(body, right);
+    return card;
+}
 
 async function loadFlowQueue(append = false) {
     const queue = getElement('flow-queue');
     const more = getElement('more-flows');
-    const hidden = getElement('hidden-flows').checked;
+    const empty = getElement('flow-empty');
+    const count = getElement('flow-result-count');
     const generation = ++flowQueueGeneration;
+    const oldHasMore = !more.hidden;
     if (!append) {
         flowCursor = 0;
-        queue.textContent = 'Loading flows…';
+        queue.replaceChildren();
+        empty.hidden = true;
     }
-    more.hidden = true;
+    count.textContent = 'Loading flows…';
+    queue.setAttribute('aria-busy', 'true');
+    more.disabled = true;
     try {
-        const response = await fetch(`/api/admin/flows?after=${flowCursor}&hidden=${Number(hidden)}`);
-        if (!response.ok) throw new Error('Could not load the flow queue.');
-        const { flows, more: hasMore } = await response.json();
+        const { flows, more: hasMore } = await requestAdmin(`flows?after=${flowCursor}&hidden=${Number(flowQueueHidden)}`);
         if (generation !== flowQueueGeneration) return;
-        if (!append) queue.textContent = flows.length ? '' : 'No flows require review.';
-        more.hidden = !hasMore;
+        queue.append(...flows.map(renderFlowCard));
         flowCursor = flows[flows.length - 1]?.id ?? flowCursor;
-        for (const flow of flows) {
-            const card = document.createElement('article');
-            card.className = 'telemetry-card';
-            const heading = document.createElement('h3');
-            heading.textContent = `#${flow.id} · ${flow.name}`;
-            const detail = document.createElement('p');
-            detail.textContent = `${flow.author} · ${flow.description}`;
-            const report = document.createElement('p');
-            report.textContent = flow.reason || 'Awaiting publication';
-            const payload = document.createElement('pre');
-            payload.style.whiteSpace = 'pre-wrap';
-            payload.textContent = JSON.stringify({ screen: flow.screen, duration: flow.duration, recipe: flow.recipe }, null, 2);
-            const actions = document.createElement('div');
-            actions.className = 'telegram-actions';
-            const actionsByStatus = {
-                pending: [['Publish', 'publish'], ['Reject', 'reject']],
-                published: [['Dismiss report', 'dismiss'], ['Hide flow', 'block']],
-                blocked: [['Restore flow', 'restore']],
-            };
-            for (const [label, decision] of actionsByStatus[flow.status]) {
-                const button = document.createElement('button');
-                button.textContent = label;
-                button.className = 'secondary';
-                button.onclick = async () => {
-                    for (const control of actions.children) control.disabled = true;
-                    try {
-                        const result = await fetch(`/api/admin/flows/${flow.id}/${decision}`, { method: 'POST' });
-                        if (!result.ok) throw new Error('Could not apply the decision. Refresh and try again.');
-                        await loadFlowQueue();
-                    } catch (error) {
-                        report.textContent = error.message;
-                        for (const control of actions.children) control.disabled = false;
-                    }
-                };
-                actions.append(button);
-            }
-            card.append(heading, detail, report, payload, actions);
-            queue.append(card);
-        }
+        count.textContent = queue.children.length + (hasMore ? ' flows loaded · More available' : queue.children.length === 1 ? ' flow' : ' flows');
+        more.hidden = !hasMore;
+        empty.hidden = queue.children.length !== 0;
+        getElement('flow-empty-title').textContent = flowQueueHidden ? 'No hidden flows' : 'No flows need review';
     } catch (error) {
-        if (generation === flowQueueGeneration) queue.textContent = error.message;
+        if (generation !== flowQueueGeneration) return;
+        count.textContent = error.message;
+        more.hidden = !(append && oldHasMore);
+    } finally {
+        if (generation === flowQueueGeneration) {
+            more.disabled = false;
+            queue.removeAttribute('aria-busy');
+        }
     }
+}
+
+function setFlowQueueFilter(hidden) {
+    flowQueueHidden = hidden;
+    getElement('hidden-flows').setAttribute('aria-pressed', String(hidden));
+    getElement('review-flows').setAttribute('aria-pressed', String(!hidden));
+    loadFlowQueue();
 }
 
 function showView(view) {
@@ -839,7 +889,9 @@ getElement('refresh').onclick = function refreshCurrentView() {
     };
     loaders[currentView]?.();
 };
-getElement('hidden-flows').onchange = () => loadFlowQueue();
+getElement('review-flows').onclick = () => setFlowQueueFilter(false);
+getElement('hidden-flows').onclick = () => setFlowQueueFilter(true);
+getElement('flows-logout').onclick = logout;
 getElement('more-flows').onclick = () => loadFlowQueue(true);
 getElement('flows-tab').onclick = () => {
     showView('flows');
