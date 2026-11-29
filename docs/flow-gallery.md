@@ -34,12 +34,19 @@ The API parses the graph without executing nodes, derives the default screen
 and duration, and discards Core settings and auxiliary nodes from the upload.
 The WebUI generates the native export with a fresh Core node.
 
-For Home Assistant, the gallery supports time-triggered automations and
-standalone Choose options with PixelIt text alerts. A Choose option requires
-the referenced trigger IDs in its parent automation. Supported flow controls
+For Home Assistant, submit a standalone `pixelit.set_screen` action with text
+or an icon, or a complete time-triggered automation with top-level
+triggers and actions. Choose options belong inside the automation, and any
+trigger IDs they reference must be defined in the same automation. Supported flow controls
 include trigger, light state and time-template conditions, Choose, delays, and
 repeat-while blocks with a bounded repeat index and a final delay. Templates are
-limited to supported time comparisons, the two-digit seconds countdown, and
+limited to supported time comparisons, the seconds, New Year and Christmas countdowns, and
 literal color lists with the random filter. The API parses config as data and
 never runs it. A shared template targets a single display. Both actions and
 state conditions use the placeholder `light.pixelit` in the exported YAML.
+A standalone `set_screen` action may use `{{ pixelit_display }}` as its input target.
+Its recipe includes an example preview with static sample text and a Gallery
+icon ID when configured. An icon template can use two literal IDs selected
+by a day-of-month countdown. The preview uses the ID for the days before
+the countdown date. The WebUI resolves that ID through the shared
+`GetBMPAll` catalogue.

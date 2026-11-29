@@ -355,6 +355,11 @@ test('native Home Assistant submissions are stored as portable recipes and valid
     assert.match(flowSubmissions.at(-1).recipe.yaml, /light\.pixelit/);
     assert.doesNotMatch(flowSubmissions.at(-1).recipe.yaml, /private_display/);
     const count = flowSubmissions.length;
+    const fragment = { conditions: [], sequence: automation.actions, alias: automation.alias };
+    const rejected = await post({ homeAssistant: JSON.stringify(fragment) });
+    assert.equal(rejected.status, 400);
+    assert.match(JSON.parse(rejected.text).error, /top-level triggers and actions/);
+    assert.equal(flowSubmissions.length, count);
     automation.actions[0].action = 'light.turn_off';
     assert.equal((await post({ homeAssistant: JSON.stringify(automation) })).status, 400);
     assert.equal(flowSubmissions.length, count);
@@ -384,4 +389,20 @@ test('universal screens publish after validation and native Node-RED alerts requ
     const count = flowSubmissions.length;
     assert.equal((await post({ screen: { sleepMode: true } })).status, 400);
     assert.equal(flowSubmissions.length, count);
+});
+
+test('standalone set_screen action enters the native moderation queue', async () => {
+    const action = {
+        action: 'pixelit.set_screen',
+        target: { entity_id: '{{ pixelit_display }}' },
+        data: { name: 'countdown', message: 'New Year', show: '{{ now().month == 12 }}' },
+    };
+    const submission = await request('/api/flows', {
+        name: 'Countdown screen', author: 'Example', description: 'Stores a countdown',
+        homeAssistant: JSON.stringify(action),
+    });
+    assert.equal(submission.status, 201);
+    assert.equal(JSON.parse(submission.text).status, 'pending');
+    assert.equal(flowSubmissions.at(-1).recipe.kind, 'action');
+    assert.match(flowSubmissions.at(-1).recipe.yaml, /entity_id: light\.pixelit/);
 });

@@ -1,7 +1,7 @@
 const asyncRoute = require('../libs/asyncRoute');
 const log = require('../libs/logger');
 const repo = require('../libs/flowRepo');
-const { importHomeAssistant } = require('../libs/homeAssistantFlow');
+const { importHomeAssistant, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
 const { validScreen, importNodeRed, animatedScreen } = require('../libs/flowValidation');
 const { reportLimiter, saveBitmapLimiter, ratingWriteLimiter, adminReadLimiter, adminActionLimiter } = require('../libs/rateLimit');
 
@@ -32,7 +32,8 @@ function registerFlowRoutes(app) {
             return res.status(400).json({ error: 'Invalid gallery filters.' });
         }
         res.set('Cache-Control', 'no-store');
-        res.json(await repo.list({ search, sort, offset, uuid, type, motion: motion ? Number(motion === 'animated') : null }));
+        const result = await repo.list({ search, sort, offset, uuid, type, motion: motion ? Number(motion === 'animated') : null });
+        res.json({ ...result, flows: result.flows.map(withHomeAssistantPreview) });
     }));
 
     app.post('/api/flows', saveBitmapLimiter, asyncRoute(async (req, res) => {
@@ -52,7 +53,7 @@ function registerFlowRoutes(app) {
         if (!content || (homeAssistant === undefined && !validScreen(content.screen))
             || !Number.isInteger(content.duration) || content.duration < 0 || content.duration > 86400) {
             const error = homeAssistant !== undefined
-                ? 'Use a supported Home Assistant time automation or Choose option with PixelIt alert actions.'
+                ? 'Use a supported pixelit.set_screen action or a complete Home Assistant automation with top-level triggers and actions.'
                 : 'Use a supported PixelIt screen or manual Node-RED text alert.';
             return res.status(400).json({ error });
         }

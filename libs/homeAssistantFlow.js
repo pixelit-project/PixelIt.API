@@ -4,6 +4,10 @@ const display = 'light.pixelit';
 const entityPattern = /^light\.[a-z0-9_]+$/;
 const hexColor = /^#[a-f0-9]{6}$/i;
 const includesTemplate = /{{|{%|{#/;
+const screenTransitions = new Set([
+    'none', 'random', 'fade', 'colored_bar_wipe', 'coloredBarWipe', 'zigzag_wipe', 'zigzagWipe',
+    'curtain', 'pixel_dissolve', 'pixelDissolve', 'slide', 'blinds', 'crt', 'glitch', 'vertical_slide', 'verticalSlide',
+]);
 
 function fields(value, allowed) {
     return value && typeof value === 'object' && !Array.isArray(value)
@@ -34,7 +38,7 @@ function expression(value) {
     return typeof value === 'string' && value.trim().match(/^{{\s*([^{}]+?)\s*}}$/s)?.[1];
 }
 
-function safeConditionTemplate(value) {
+function safeConditionTemplate(value, allowRepeat = true) {
     const body = expression(value);
     return Boolean(body && body.split(/\s+and\s+/).every(clause => {
         const time = clause.match(/^now\(\)\.(month|day|hour|minute|second)\s*(==|<=|>=|<|>)\s*(\d{1,2})$/);
@@ -43,7 +47,7 @@ function safeConditionTemplate(value) {
             return inRange(Number(time[3]), ...bounds[time[1]]);
         }
         const repeat = clause.match(/^repeat\.index\s*<=\s*(\d{1,2})$/);
-        return Boolean(repeat && inRange(Number(repeat[1]), 1, 60));
+        return Boolean(allowRepeat && repeat && inRange(Number(repeat[1]), 1, 60));
     }));
 }
 
@@ -54,12 +58,58 @@ function safeColor(value) {
     return Boolean(list && list.split(',').every(color => /^\s*(['"])#[a-f0-9]{6}\1\s*$/i.test(color)));
 }
 
+function dayChoice(value) {
+    const body = expression(value);
+    const match = body && body.replace(/\s+/g, '').match(/^(.+)if\((\d{1,2})-now\(\)\.day\)>0else(.+)$/);
+    if (!match || !inRange(Number(match[2]), 1, 31)) return null;
+    return { before: match[1], day: match[2], after: match[3] };
+}
+
+function daysRemainingMessage(value) {
+    const choice = dayChoice(value);
+    return Boolean(choice && choice.before === `(${choice.day}-now().day)`
+        && /^(['"])[a-z0-9_.-]{1,24}\1$/i.test(choice.after));
+}
+
+function previewIconId(value) {
+    if (inRange(value, 1, 2147483647)) return value;
+    const choice = dayChoice(value);
+    if (!choice || ![choice.before, choice.after].every(id => /^\d{1,10}$/.test(id)
+        && inRange(Number(id), 1, 2147483647))) return null;
+    return Number(choice.before);
+}
+
 function safeMessage(value) {
-    if (!name(value, 255)) {
-        const body = expression(value);
-        return Boolean(body && /^(['"])%02d\1\s*\|\s*format\(\s*60\s*-\s*now\(\)\.second\s*\)$/.test(body));
-    }
-    return true;
+    if (name(value, 255)) return true;
+    if (typeof value !== 'string' || value.length > 255) return false;
+    const body = expression(value);
+    if (!body) return false;
+    const compact = body.replace(/\s+/g, '').replace(/(["'])(%02d(?::%02d)?)\1/g, "'$2'");
+    return daysRemainingMessage(value) || compact === "'%02d'|format(60-now().second)"
+        || compact === "(((31-now().day)|string)if(31-now().day)>0else'%02d:%02d'|format((23-now().hour),(59-now().minute)))";
+}
+
+function screenAction(action, state) {
+    if (!fields(action, ['action', 'target', 'data', 'alias', 'note'])
+        || (action.alias !== undefined && !name(action.alias))) return false;
+    const data = action.data;
+    if (!fields(data, [
+        'name', 'duration', 'transition', 'message', 'color', 'icon',
+        'icon_animation_delay', 'icon_limit_loops', 'scroll', 'show',
+    ]) || !name(data.name)
+        || (data.message === undefined && data.icon === undefined)
+        || (data.message !== undefined && !safeMessage(data.message))
+        || (data.duration !== undefined && !inRange(data.duration, 1, 86400))
+        || (data.transition !== undefined && !screenTransitions.has(data.transition))
+        || (data.color !== undefined && !safeColor(data.color))
+        || (data.icon !== undefined && previewIconId(data.icon) === null)
+        || (data.icon_animation_delay !== undefined && !inRange(data.icon_animation_delay, 10, 60000))
+        || (data.icon_limit_loops !== undefined && !inRange(data.icon_limit_loops, 0, 2147483647))
+        || (data.scroll !== undefined && !['auto', 'off', 'always'].includes(data.scroll))
+        || (data.show !== undefined && typeof data.show !== 'boolean' && !safeConditionTemplate(data.show, false))
+        || !fields(action.target, ['entity_id'])) return false;
+    if (expression(action.target.entity_id) === 'pixelit_display') action.target.entity_id = display;
+    return replaceDisplay(action.target, state) && saveNote(action, state);
 }
 
 function validDelay(delay) {
@@ -140,11 +190,14 @@ function automation(document, state) {
     if (!fields(document, ['alias', 'description', 'triggers', 'trigger', 'conditions', 'condition', 'actions', 'action', 'mode'])
         || (document.alias !== undefined && !name(document.alias))
         || (document.description !== undefined && document.description !== '' && !name(document.description, 1000))
-        || (document.mode !== undefined && document.mode !== 'single')) return false;
+        || (document.mode !== undefined && document.mode !== 'single')
+        || [['trigger', 'triggers'], ['condition', 'conditions'], ['action', 'actions']]
+            .some(([singular, plural]) => Object.hasOwn(document, singular) && Object.hasOwn(document, plural))) return false;
     const triggers = document.triggers ?? document.trigger;
     if (!Array.isArray(triggers) || !triggers.length || triggers.length > 8
         || !triggers.every(trigger => {
             if (!fields(trigger, ['trigger', 'platform', 'at', 'id'])
+                || (Object.hasOwn(trigger, 'trigger') && Object.hasOwn(trigger, 'platform'))
                 || (trigger.trigger ?? trigger.platform) !== 'time'
                 || typeof trigger.at !== 'string'
                 || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(trigger.at)
@@ -154,6 +207,31 @@ function automation(document, state) {
         })) return false;
     return conditionList(document.conditions ?? document.condition ?? [], state)
         && sequence(document.actions ?? document.action, state);
+}
+
+function screenExample(data) {
+    const example = {};
+    if (data.message !== undefined) {
+        const template = expression(data.message);
+        let textString = data.message;
+        if (template) {
+            if (daysRemainingMessage(data.message)) textString = '5';
+            else textString = template.includes('now().day') ? '02:15' : '42';
+        }
+        example.text = {
+            textString,
+            hexColor: data.color?.match(/#[a-f0-9]{6}/i)?.[0] ?? '#FFFFFF',
+            scrollText: { auto: 'auto', always: true, off: false }[data.scroll ?? 'auto'],
+            centerText: true,
+            position: { x: 0, y: 1 },
+        };
+    }
+    if (data.icon !== undefined) {
+        example.iconId = previewIconId(data.icon);
+        example.iconAnimationDelay = data.icon_animation_delay ?? 100;
+        example.iconLimitLoops = data.icon_limit_loops ?? 0;
+    }
+    return example;
 }
 
 function importHomeAssistant(source) {
@@ -166,15 +244,9 @@ function importHomeAssistant(source) {
     }
     if (!validateTree(document, 0, new WeakSet(), { remaining: 1200 })) return null;
     const state = { entity: null, alerts: 0, repeats: false, triggers: new Set(), notes: [] };
-    const isBranch = Array.isArray(document?.sequence) && Array.isArray(document?.conditions);
-    if (isBranch) {
-        // The parent automation supplies the named triggers referenced by a choose branch.
-        document.conditions.forEach(condition => {
-            if (condition?.condition === 'trigger' && name(condition.id)) state.triggers.add(condition.id);
-        });
-    }
-    const valid = isBranch ? branch(document, state, 0) : automation(document, state);
-    if (!valid || !state.alerts) return null;
+    const isScreenAction = document?.action === 'pixelit.set_screen';
+    const valid = isScreenAction ? screenAction(document, state) : automation(document, state) && state.alerts;
+    if (!valid) return null;
     const comment = state.notes.flatMap(note => note.trim().split(/\r?\n/))
         .map(line => '# ' + line + '\n').join('');
     const exported = yaml.dump(document, { schema: yaml.JSON_SCHEMA, noRefs: true, lineWidth: 96 });
@@ -182,8 +254,20 @@ function importHomeAssistant(source) {
         screen: {},
         duration: 0,
         animated: state.repeats,
-        recipe: { platform: 'home-assistant', kind: isBranch ? 'choose' : 'automation', yaml: comment + exported },
+        recipe: {
+            platform: 'home-assistant',
+            kind: isScreenAction ? 'action' : 'automation',
+            yaml: comment + exported,
+            ...(isScreenAction ? { preview: screenExample(document.data) } : {}),
+        },
     };
 }
 
-module.exports = { importHomeAssistant };
+function withHomeAssistantPreview(flow) {
+    const { recipe } = flow;
+    if (recipe?.platform !== 'home-assistant' || recipe.kind !== 'action' || recipe.preview) return flow;
+    const preview = importHomeAssistant(recipe.yaml)?.recipe.preview;
+    return preview ? { ...flow, recipe: { ...recipe, preview } } : flow;
+}
+
+module.exports = { importHomeAssistant, withHomeAssistantPreview };

@@ -133,10 +133,12 @@ async function review(id, decision, actor) {
     try {
         await connection.beginTransaction();
         const [rows] = await connection.execute(
-            'SELECT status FROM pixel_it_flows WHERE id = ? FOR UPDATE', [id]
+            'SELECT status, recipe FROM pixel_it_flows WHERE id = ? FOR UPDATE', [id]
         );
         const status = decisions.get(decision);
-        if (!status || rows[0]?.status !== status.from) {
+        const recipe = rows[0]?.recipe;
+        const incomplete = recipe?.platform === 'home-assistant' && !['automation', 'action'].includes(recipe.kind);
+        if (!status || rows[0]?.status !== status.from || (status.to === 'published' && status.from !== 'published' && incomplete)) {
             await connection.rollback();
             return false;
         }

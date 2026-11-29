@@ -766,6 +766,10 @@ function renderFlowCard(flow) {
         reason.append(createElement('strong', '', 'Report reason'), document.createTextNode(flow.reason));
         body.append(reason);
     }
+    const incomplete = flow.recipe?.platform === 'home-assistant' && !['automation', 'action'].includes(flow.recipe.kind);
+    if (incomplete) {
+        body.append(createElement('p', 'reason', 'Incomplete automation. Resubmit the full YAML with triggers and actions to publish this flow.'));
+    }
     body.append(renderFlowCode(flow));
 
     const status = {
@@ -778,6 +782,7 @@ function renderFlowCard(flow) {
     badge.append(createElement('i', 'dot ' + status.color), document.createTextNode(status.label));
     const actions = createElement('div', 'actions');
     for (const [label, decision, style] of status.actions) {
+        if (incomplete && ['publish', 'restore'].includes(decision)) continue;
         const button = createElement('button', style, label);
         button.onclick = async () => {
             for (const control of actions.children) control.disabled = true;
