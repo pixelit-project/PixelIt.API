@@ -250,13 +250,42 @@ test('release search includes prereleases only with explicit opt-in', async () =
     assert.deepEqual(JSON.parse((await request('/api/LastVersion?includePrereleases=true')).text), {});
 });
 
+test('version statistics show published prereleases separately', async () => {
+    const previousStatistics = statistics;
+    const previousReleases = releases;
+    releases = [
+        { version: '3.2.0-rc.2', prerelease: true },
+        { version: '3.1.0', prerelease: false },
+    ];
+    statistics = {
+        ...statistics,
+        versionStats: [
+            { version: '3.2.0-rc.2', count: 12 },
+            { version: '3.1.0', count: 8 },
+            { version: 'dev', count: 3 },
+        ],
+    };
+    try {
+        const response = await request('/api/Statistics');
+        assert.equal(response.status, 200);
+        assert.deepEqual(JSON.parse(response.text).versionStats, [
+            { version: '3.2.0-rc.2', count: 12 },
+            { version: '3.1.0', count: 8 },
+            { version: 'Unrecognized version', count: 3 },
+        ]);
+    } finally {
+        statistics = previousStatistics;
+        releases = previousReleases;
+    }
+});
+
 test('an empty database produces valid statistics and empty bitmap responses', async () => {
     releases = [];
     const response = await request('/api/Statistics');
     assert.equal(response.status, 200);
     assert.deepEqual(JSON.parse(response.text), {
         buildStats: [{ build: 'Custom', count: 0 }],
-        versionStats: [{ version: 'Self compiled', count: 0 }],
+        versionStats: [{ version: 'Unrecognized version', count: 0 }],
         matrixStats: [], countryStats: [], sensorStats: [],
     });
     assert.deepEqual(await request('/api/GetBMPNewst'), { status: 200, text: '{}' });

@@ -250,9 +250,9 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ## Changelog
 
-### Unreleased
+- (o0shojo0o) Show beta and release candidate versions in device statistics.
 
-### 2.6.4 (2026-11-29)
+### Unreleased
 
 - (o0shojo0o) Parse supported Home Assistant template expressions independently of the flow preview.
 - (o0shojo0o) Import Home Assistant wind speed screens and show a static sample in previews.

@@ -52,24 +52,18 @@ function isNumeric(value) {
 }
 
 function cleanStats(releasesArray, statistics, officialBuilds) {
-    let count = 0;
-    let officialReleases = [];
-    if (releasesArray.length > 0) {
-        officialReleases = releasesArray.filter(release => release.prerelease === false).map(x => x.version).filter(x => x != '');
-    }
-    for (const versionStat of statistics.versionStats) {
-        if (!officialReleases.includes(versionStat.version)) {
-            // Tag as unofficial versions
-            versionStat.version = 'remove_';
-            // Count 
-            count += versionStat.count;
+    const releasedVersions = new Set(releasesArray.map(release => release.version).filter(Boolean));
+    let unrecognizedCount = 0;
+    statistics.versionStats = statistics.versionStats.filter(versionStat => {
+        if (releasedVersions.has(versionStat.version)) {
+            return true;
         }
-    }
-    statistics.versionStats = statistics.versionStats.filter(x => x.version != 'remove_');
-    statistics.versionStats.push({ version: 'Self compiled', count });
+        unrecognizedCount += versionStat.count;
+        return false;
+    });
+    statistics.versionStats.push({ version: 'Unrecognized version', count: unrecognizedCount });
 
-    // Clean builds      
-    count = 0;
+    let count = 0;
     for (const buildStat of statistics.buildStats) {
         if (!officialBuilds.includes(buildStat.build) && buildStat.build != 'No_Data') {
             // Tag as unofficial versions
