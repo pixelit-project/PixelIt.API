@@ -32,6 +32,7 @@
     "js-yaml": "4.3.2",
     "mysql2": "^3.24.6",
     "node-cache": "^5.1.2",
+    "nunjucks": "3.2.4",
     "prismjs": "1.30.0",
     "seq-logging": "^3.2.0"
   },

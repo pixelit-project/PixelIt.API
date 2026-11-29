@@ -46,16 +46,23 @@ or an icon, or a complete time-triggered automation with top-level
 triggers and actions. Choose options belong inside the automation, and any
 trigger IDs they reference must be defined in the same automation. Supported flow controls
 include trigger, light state and time-template conditions, Choose, delays, and
-repeat-while blocks with a bounded repeat index and a final delay. Templates are
-limited to supported time comparisons, the seconds, New Year and Christmas countdowns, and
-literal color lists with the random filter. The API parses config as data and
-never runs it. A shared template targets a single display. Both actions and
+repeat-while blocks with a bounded repeat index and a final delay. For screen
+and alert fields, the import accepts combinations of supported read-only
+template expressions, including entity reads, filters, arithmetic, comparisons,
+conditional values and literal mappings. The API parses the expressions without
+running them. Template statements, arbitrary methods and unsupported actions
+are outside the supported format. A shared template targets a single display. Both actions and
 state conditions use the placeholder `light.pixelit` in the exported YAML.
-Weather icon maps with literal IDs and a numeric fallback and a temperature
-message from a sensor are also supported. A standalone `set_screen` action may use `{{ pixelit_display }}` as its input target.
+Native actions can also use weather icon maps with literal IDs, temperature
+messages from sensors, and whole-number speed readings with a fixed
+`kmh` or `km/h` suffix from sensors or weather wind attributes. Numeric checks
+on the same readings can control visibility. A standalone `set_screen` action may use `{{ pixelit_display }}` as its input target.
 Its recipe includes an example preview with static sample text and a Gallery
 icon ID when configured. An icon template can use two literal IDs selected
 by a day-of-month countdown. The preview uses the ID for the days before
 the countdown date. For a weather map, it tries the fallback ID first and
-then the remaining IDs. The WebUI resolves candidates through the shared
-`GetBMPAll` catalogue and displays a red X if none are available.
+then the remaining IDs. For other templates, literal result IDs are extracted from
+conditional branches, random lists and literal maps where possible. The WebUI
+resolves candidates through the shared `GetBMPAll` catalogue and displays a red X
+if none are available, including when an icon depends entirely on live state.
+Preview text uses sample values and preserves literal prefixes and suffixes.

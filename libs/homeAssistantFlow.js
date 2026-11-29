@@ -1,5 +1,6 @@
 const yaml = require('js-yaml');
 const { validScreen } = require('./flowValidation');
+const { parseFlowTemplate, templateIconValues, templateSample } = require('./flowTemplates');
 
 const display = 'light.pixelit';
 const entityPattern = /^light\.[a-z0-9_]+$/;
@@ -54,7 +55,7 @@ function safeConditionTemplate(value, allowRepeat = true) {
 
 function safeColor(value) {
     if (typeof value !== 'string') return false;
-    if (hexColor.test(value)) return true;
+    if (hexColor.test(value) || parseFlowTemplate(value)) return true;
     const list = expression(value)?.match(/^\[([^\]]+)\]\s*\|\s*random$/)?.[1];
     return Boolean(list && list.split(',').every(color => /^\s*(['"])#[a-f0-9]{6}\1\s*$/i.test(color)));
 }
@@ -97,18 +98,40 @@ function temperatureMessage(value) {
     return Boolean(expression(value)?.match(/^states\(\s*(['"])sensor\.[a-z0-9_]+\1\s*,?\s*\)\s*~\s*(['"])°(?:[CF])?\2$/));
 }
 
+function weatherWindAttribute(source) {
+    return /^state_attr\(\s*(['"])weather\.[a-z0-9_]+\1\s*,\s*(['"])wind_(?:speed|gust_speed)\2\s*,?\s*\)$/.test(source);
+}
+
+function numericReading(source) {
+    return /^states\(\s*(['"])sensor\.[a-z0-9_]+\1\s*,?\s*\)$/.test(source) || weatherWindAttribute(source);
+}
+
+function speedMessageUnit(value) {
+    const match = expression(value)?.match(/^\(\s*(.+?)\s*(?:\|\s*float(?:\(\s*0\s*\))?\s*)?(?:\|\s*round\(\s*0\s*\)\s*)?\|\s*int(?:\(\s*0\s*\))?\s*\)\s*~\s*(['"])(kmh|km\/h)\2$/s);
+    return match && numericReading(match[1]) ? match[3] : null;
+}
+
 function numericSensorCondition(value) {
-    return Boolean(expression(value)?.match(/^is_number\(\s*states\(\s*(['"])sensor\.[a-z0-9_]+\1\s*,?\s*\)\s*\)$/));
+    const source = expression(value)?.match(/^is_number\(\s*(.+?)\s*\)$/s)?.[1];
+    return source !== undefined && numericReading(source);
 }
 
 function safeMessage(value) {
     if (name(value, 255)) return true;
-    if (typeof value !== 'string' || value.length > 255) return false;
-    const body = expression(value);
-    if (!body) return false;
-    const compact = body.replace(/\s+/g, '').replace(/(["'])(%02d(?::%02d)?)\1/g, "'$2'");
-    return temperatureMessage(value) || daysRemainingMessage(value) || compact === "'%02d'|format(60-now().second)"
-        || compact === "(((31-now().day)|string)if(31-now().day)>0else'%02d:%02d'|format((23-now().hour),(59-now().minute)))";
+    if (typeof value !== 'string' || value.length > 4096) return false;
+    return Boolean(parseFlowTemplate(value)) || temperatureMessage(value);
+}
+
+function safeIcon(value) {
+    if (iconIds(value).length) return true;
+    const parts = parseFlowTemplate(value);
+    const candidates = parts && templateIconValues(parts);
+    return Boolean(candidates && candidates.every(id => inRange(id, 1, 2147483647)));
+}
+
+function safeVisibility(value) {
+    return value === undefined || typeof value === 'boolean' || safeConditionTemplate(value, false)
+        || numericSensorCondition(value) || Boolean(parseFlowTemplate(value));
 }
 
 function screenAction(action, state, isAlert) {
@@ -121,7 +144,7 @@ function screenAction(action, state, isAlert) {
             && validScreen(data.screen)
             && !includesTemplate.test(JSON.stringify(data.screen))
             && (data.duration === undefined || inRange(data.duration, 1, 86400))
-            && (data.show === undefined || typeof data.show === 'boolean' || safeConditionTemplate(data.show, false) || numericSensorCondition(data.show))
+            && safeVisibility(data.show)
             && actionTarget(action, state);
     }
     if (!fields(data, [
@@ -133,11 +156,11 @@ function screenAction(action, state, isAlert) {
         || (data.duration !== undefined && !inRange(data.duration, 1, 86400))
         || (data.transition !== undefined && !screenTransitions.has(data.transition))
         || (data.color !== undefined && !safeColor(data.color))
-        || (data.icon !== undefined && !iconIds(data.icon).length)
+        || (data.icon !== undefined && !safeIcon(data.icon))
         || (data.icon_animation_delay !== undefined && !inRange(data.icon_animation_delay, 10, 60000))
         || (data.icon_limit_loops !== undefined && !inRange(data.icon_limit_loops, 0, 2147483647))
         || (data.scroll !== undefined && !['auto', 'off', 'always'].includes(data.scroll))
-        || (data.show !== undefined && typeof data.show !== 'boolean' && !safeConditionTemplate(data.show, false) && !numericSensorCondition(data.show))) return false;
+        || !safeVisibility(data.show)) return false;
     return actionTarget(action, state);
 }
 
@@ -250,10 +273,16 @@ function screenExample(data) {
     if (data.message !== undefined) {
         const template = expression(data.message);
         let textString = data.message;
-        if (template) {
-            if (temperatureMessage(data.message)) textString = '21' + expression(data.message).match(/°[CF]?/)[0];
+        if (includesTemplate.test(data.message)) {
+            const speedUnit = speedMessageUnit(data.message);
+            if (speedUnit) textString = '18' + speedUnit;
+            else if (temperatureMessage(data.message)) textString = '21' + expression(data.message).match(/°[CF]?/)[0];
             else if (daysRemainingMessage(data.message)) textString = '5';
-            else textString = template.includes('now().day') ? '02:15' : '42';
+            else if (template?.includes("now().day") && template.includes('%02d:%02d')) textString = '02:15';
+            else {
+                const parts = parseFlowTemplate(data.message);
+                textString = parts ? templateSample(parts) : '42';
+            }
         }
         example.text = {
             textString,
@@ -264,8 +293,13 @@ function screenExample(data) {
         };
     }
     if (data.icon !== undefined) {
-        const candidates = iconIds(data.icon);
-        example.iconId = candidates[0];
+        let candidates = iconIds(data.icon);
+        if (!candidates.length) {
+            const parts = parseFlowTemplate(data.icon);
+            if (parts) candidates = templateIconValues(parts) || [];
+        }
+        if (candidates.length) example.iconId = candidates[0];
+        else example.iconRequested = true;
         if (candidates.length > 1) example.iconIds = candidates;
         example.iconAnimationDelay = data.icon_animation_delay ?? 100;
         example.iconLimitLoops = data.icon_limit_loops ?? 0;

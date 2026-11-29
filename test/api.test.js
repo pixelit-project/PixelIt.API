@@ -446,4 +446,18 @@ test('preview returns a normalized screen without publishing or revealing the so
     const invalid = await request('/api/flows/preview', { screen: { sleepMode: true } });
     assert.equal(invalid.status, 400);
     assert.equal(flowSubmissions.length, count);
+
+    const computed = await request('/api/flows/preview', {
+        homeAssistant: JSON.stringify({
+            action: 'pixelit.set_screen',
+            target: { entity_id: 'light.pixelit' },
+            data: { name: 'Wind', message: "Wind: {{ states('sensor.wind') | int(default=0) }} km/h", icon: "{{ states('sensor.selected_icon') | int }}" },
+        }),
+    });
+    assert.equal(computed.status, 200);
+    const example = JSON.parse(computed.text).flow.recipe.preview;
+    assert.equal(example.text.textString, 'Wind: 42 km/h');
+    assert.equal(example.iconRequested, true);
+    assert.equal(example.iconId, undefined);
+    assert.equal(flowSubmissions.length, count);
 });

@@ -252,6 +252,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+- (o0shojo0o) Parse supported Home Assistant template expressions independently of the flow preview.
+- (o0shojo0o) Import Home Assistant wind speed screens and show a static sample in previews.
 - (o0shojo0o) Preview flow submissions and support Home Assistant weather icon maps.
 - (o0shojo0o) Publish validated Node-RED, Home Assistant and universal flows directly.
 ### 2.6.2 (2026-11-29)

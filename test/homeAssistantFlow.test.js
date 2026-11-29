@@ -87,7 +87,7 @@ test('rejects other services, multiple displays, arbitrary templates and unbound
     for (const [from, to] of [
         ['pixelit.show_alert', 'light.turn_off'],
         ['            entity_id: light.buro_pixelit_192_168_0_40_display', '            entity_id: light.other'],
-        ['60 - now().second', 'states("sensor.secret")'],
+        ['60 - now().second', 'service_call("sensor.secret")'],
         ['repeat.index <= 60', 'repeat.index <= 99'],
         ['seconds: 1', 'seconds: 0'],
     ]) {
@@ -143,7 +143,7 @@ test('rejects arbitrary templates and unsupported targets for standalone actions
         ['pixelit.set_screen', 'light.turn_off'],
         ['{{pixelit_display}}', '{{ states("sensor.secret") }}'],
         ['now().month == 12', 'repeat.index <= 5'],
-        ['format((23 - now().hour)', 'format((23 - states("sensor.secret"))'],
+        ['format((23 - now().hour)', 'format((23 - service_call("sensor.secret"))'],
         ['icon_animation_delay: 110', 'icon_animation_delay: 0'],
     ]) {
         assert.equal(importHomeAssistant(newYearAction.replace(from, to)), null);
@@ -162,8 +162,8 @@ test('preserves Christmas countdown templates and previews the icon before Chris
     assert.equal(flow.recipe.preview.iconId, 798);
     assert.equal(flow.recipe.preview.text.textString, '5');
     assert.deepEqual(yaml.load(flow.recipe.yaml).data, action.data);
-    action.data.icon = '{{ 798 if (24 - now().day) > 0 else states("sensor.icon") }}';
-    assert.equal(importHomeAssistant(yaml.dump(action)), null);
+    action.data.icon = '{{ 798 if (24 - now().day) > 0 else states("sensor.icon") | int }}';
+    assert.equal(importHomeAssistant(yaml.dump(action)).recipe.preview.iconId, 798);
     action.data.icon = '{{ 798 if (24 - now().day) > 0 else 2147483648 }}';
     assert.equal(importHomeAssistant(yaml.dump(action)), null);
 });
@@ -226,7 +226,81 @@ test('preserves a weather map and extracts only literal icon IDs', () => {
     assert.equal(result.recipe.preview.iconId, 554);
     assert.deepEqual(result.recipe.preview.iconIds, [554, 2503, 560, 552, 556, 555, 557, 558, 559]);
     assert.deepEqual(yaml.load(result.recipe.yaml).data, yaml.load(weatherAction).data);
-    assert.equal(importHomeAssistant(weatherAction.replace('2503', 'states("sensor.icon")')), null);
+    assert.equal(importHomeAssistant(weatherAction.replace('2503', 'service_call("sensor.icon")')), null);
     assert.equal(importHomeAssistant(weatherAction.replace('554) }}', '0) }}')), null);
     assert.equal(importHomeAssistant('action: pixelit.set_screen\ntarget: {entity_id: light.pixelit}\ndata: {name: test, message: hello, show: 5}'), null);
+});
+
+const windAction = `
+action: pixelit.set_screen
+target:
+  entity_id: '{{pixelit_display}}'
+data:
+  name: weather_wind
+  duration: 5
+  transition: pixel_dissolve
+  message: >-
+    {{ (state_attr('weather.forecast_home', 'wind_speed') | float(0) | round(0)
+    | int) ~ 'kmh' }}
+  icon: 65
+  icon_animation_delay: 120
+  icon_limit_loops: 1
+  scroll: 'off'
+  show: '{{ is_number(state_attr(''weather.forecast_home'', ''wind_speed'')) }}'
+alias: Screen speichern · Windgeschwindigkeit
+`;
+
+test('preserves the weather wind action and derives a static example', () => {
+    const result = importHomeAssistant(windAction);
+    assert.equal(result.recipe.kind, 'action');
+    assert.equal(result.recipe.preview.text.textString, '18kmh');
+    assert.equal(result.recipe.preview.iconId, 65);
+    assert.equal(result.recipe.preview.iconAnimationDelay, 120);
+    assert.equal(result.recipe.preview.iconLimitLoops, 1);
+    assert.deepEqual(yaml.load(result.recipe.yaml).data, yaml.load(windAction).data);
+    assert.equal(importHomeAssistant(windAction.replace('state_attr(', 'service_call(')), null);
+    assert.equal(importHomeAssistant(windAction.replace('round(0)', 'unknown_filter')), null);
+});
+
+test('integer speed previews accept fixed km/h units without a specific conversion chain', () => {
+    for (const [message, sample] of [
+        ["{{ (states('sensor.wind_speed') | int(0)) ~ 'kmh' }}", '18kmh'],
+        ["{{ (state_attr('weather.home', 'wind_gust_speed') | int) ~ 'km/h' }}", '18km/h'],
+        ["{{ (state_attr('weather.home', 'wind_speed') | float | int) ~ 'kmh' }}", '18kmh'],
+    ]) {
+        const action = yaml.load(windAction, { schema: yaml.JSON_SCHEMA });
+        action.data.message = message;
+        const result = importHomeAssistant(JSON.stringify(action));
+        assert.equal(result.recipe.preview.text.textString, sample);
+        assert.equal(yaml.load(result.recipe.yaml).data.message, message);
+    }
+});
+
+test('accepts new combinations of supported template expressions and samples them without evaluation', () => {
+    const action = yaml.load(newYearAction, { schema: yaml.JSON_SCHEMA });
+    action.data.message = "Wind: {{ state_attr('weather.office', 'wind_gust_speed') | round(1) }} km/h";
+    action.data.show = "{{ has_value('sensor.wind') and is_state('binary_sensor.open', 'off') }}";
+    action.data.icon = "{{ 65 if states('sensor.wind') | int(default=0) > 10 else 42 }}";
+    const flow = importHomeAssistant(JSON.stringify(action));
+    assert.deepEqual(yaml.load(flow.recipe.yaml).data, action.data);
+    assert.equal(flow.recipe.preview.text.textString, 'Wind: 42 km/h');
+    assert.deepEqual(flow.recipe.preview.iconIds, [65, 42]);
+    action.data.icon = "{{ states('sensor.selected_icon') | int }}";
+    const fallback = importHomeAssistant(JSON.stringify(action)).recipe.preview;
+    assert.equal(fallback.iconRequested, true);
+    assert.equal(fallback.iconId, undefined);
+});
+
+test('rejects template statements, arbitrary calls and unknown filters', () => {
+    for (const message of [
+        "{% include 'example' %}{{ 42 }}",
+        "{{ states('sensor.a').__class__ }}",
+        "{{ states('sensor.a') | unknown_filter }}",
+        "{{ unknown_function('sample') }}",
+        "{{ 42 + }}",
+    ]) {
+        const action = yaml.load(newYearAction, { schema: yaml.JSON_SCHEMA });
+        action.data.message = message;
+        assert.equal(importHomeAssistant(JSON.stringify(action)), null);
+    }
 });
