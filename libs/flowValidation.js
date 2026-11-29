@@ -144,7 +144,7 @@ function importNodeRed(nodes) {
             },
         },
         duration,
-        recipe: { usesPayload, payload: inject.payload, normalizeFont: Boolean(fn) },
+        recipe: usesPayload ? { usesPayload, payload: inject.payload, normalizeFont: Boolean(fn) } : null,
     };
 }
 

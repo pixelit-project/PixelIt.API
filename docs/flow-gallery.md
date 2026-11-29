@@ -34,6 +34,12 @@ The API parses the graph without executing nodes, derives the default screen
 and duration, and discards Core settings and auxiliary nodes from the upload.
 The WebUI generates the native export with a fresh Core node.
 
+Alerts with fixed content are universal regardless of source. Home Assistant
+`pixelit.show_alert` actions with fixed Gallery icon IDs embed the icon
+pixels so exports work without the original Home Assistant action. Node-RED
+alerts using an input message reference stay native. Named Home Assistant
+screen saves, time automations and actions with templates also stay native.
+
 For Home Assistant, submit a standalone `pixelit.set_screen` action with text
 or an icon, or a complete time-triggered automation with top-level
 triggers and actions. Choose options belong inside the automation, and any

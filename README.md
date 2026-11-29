@@ -256,6 +256,7 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 - (o0shojo0o) Provide example previews with Gallery icon IDs for native Home Assistant screen actions.
 - (o0shojo0o) Import Home Assistant day countdowns with conditional Gallery icons.
+- (o0shojo0o) Publish fixed-content alerts as universal flows, regardless of source.
 - (o0shojo0o) Accept standalone Home Assistant screen actions and require complete automations.
 
 ### 2.6.1 (2026-11-29)

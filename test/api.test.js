@@ -406,3 +406,23 @@ test('standalone set_screen action enters the native moderation queue', async ()
     assert.equal(flowSubmissions.at(-1).recipe.kind, 'action');
     assert.match(flowSubmissions.at(-1).recipe.yaml, /entity_id: light\.pixelit/);
 });
+
+test('static Home Assistant alerts publish as universal flows with embedded icon data', async () => {
+    foundBitmap = { sizeX: 8, sizeY: 8, rgB565Array: JSON.stringify(Array(64).fill(63488)) };
+    try {
+        const response = await request('/api/flows', {
+            name: 'Laundry', description: 'Display a short notice', author: 'Example',
+            homeAssistant: JSON.stringify({
+                action: 'pixelit.show_alert',
+                target: { entity_id: 'light.pixelit' },
+                data: { message: 'Laundry done', duration: 5, icon: 42 },
+            }),
+        });
+        assert.equal(response.status, 201);
+        assert.equal(JSON.parse(response.text).status, 'published');
+        assert.equal(flowSubmissions.at(-1).recipe, null);
+        assert.equal(flowSubmissions.at(-1).screen.bitmap.data[0], 63488);
+    } finally {
+        foundBitmap = null;
+    }
+});

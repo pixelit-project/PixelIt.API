@@ -50,3 +50,12 @@ test('imports a generated manual HTTP template without retaining the URL', () =>
     ];
     assert.deepEqual(importNodeRed(nodes), { screen: { clock: {} }, duration: 0, recipe: null });
 });
+
+test('manual Node-RED alerts using fixed text are portable', () => {
+    const nodes = example();
+    nodes.find(node => node.type === 'Text').intextString = 'Laundry done';
+    const flow = importNodeRed(nodes);
+    assert.equal(flow.recipe, null);
+    assert.equal(flow.duration, 5);
+    assert.equal(flow.screen.text.textString, 'Laundry done');
+});

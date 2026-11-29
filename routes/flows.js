@@ -1,7 +1,8 @@
 const asyncRoute = require('../libs/asyncRoute');
 const log = require('../libs/logger');
 const repo = require('../libs/flowRepo');
-const { importHomeAssistant, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
+const bitmapRepo = require('../libs/pixelItRepo');
+const { importHomeAssistant, resolvePortableAlertIcon, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
 const { validScreen, importNodeRed, animatedScreen } = require('../libs/flowValidation');
 const { reportLimiter, saveBitmapLimiter, ratingWriteLimiter, adminReadLimiter, adminActionLimiter } = require('../libs/rateLimit');
 
@@ -47,13 +48,17 @@ function registerFlowRoutes(app) {
         if (homeAssistant !== undefined && (nodeRed !== undefined || req.body.screen !== undefined)) {
             return res.status(400).json({ error: 'Submit one source per flow.' });
         }
-        const content = homeAssistant !== undefined ? importHomeAssistant(homeAssistant)
+        let content = homeAssistant !== undefined ? importHomeAssistant(homeAssistant)
             : nodeRed !== undefined ? importNodeRed(nodeRed)
                 : { screen: req.body?.screen, duration: req.body?.duration ?? 0, recipe: null };
-        if (!content || (homeAssistant === undefined && !validScreen(content.screen))
+        if (content?.icon) {
+            content = await resolvePortableAlertIcon(content, bitmapRepo.getBMPByID);
+            if (!content) return res.status(400).json({ error: 'That Gallery icon is unavailable or exceeds the portable screen limits.' });
+        }
+        if (!content || (!content.recipe?.platform && !validScreen(content.screen))
             || !Number.isInteger(content.duration) || content.duration < 0 || content.duration > 86400) {
             const error = homeAssistant !== undefined
-                ? 'Use a supported pixelit.set_screen action or a complete Home Assistant automation with top-level triggers and actions.'
+                ? 'Use a supported PixelIt screen or alert action, or a complete Home Assistant automation with top-level triggers and actions.'
                 : 'Use a supported PixelIt screen or manual Node-RED text alert.';
             return res.status(400).json({ error });
         }

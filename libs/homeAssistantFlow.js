@@ -1,4 +1,5 @@
 const yaml = require('js-yaml');
+const { validScreen } = require('./flowValidation');
 
 const display = 'light.pixelit';
 const entityPattern = /^light\.[a-z0-9_]+$/;
@@ -89,14 +90,23 @@ function safeMessage(value) {
         || compact === "(((31-now().day)|string)if(31-now().day)>0else'%02d:%02d'|format((23-now().hour),(59-now().minute)))";
 }
 
-function screenAction(action, state) {
+function screenAction(action, state, isAlert) {
     if (!fields(action, ['action', 'target', 'data', 'alias', 'note'])
         || (action.alias !== undefined && !name(action.alias))) return false;
     const data = action.data;
+    if (data?.screen !== undefined) {
+        return fields(data, ['screen', 'duration', ...(isAlert ? [] : ['name', 'show'])])
+            && (isAlert || name(data.name))
+            && validScreen(data.screen)
+            && !includesTemplate.test(JSON.stringify(data.screen))
+            && (data.duration === undefined || inRange(data.duration, 1, 86400))
+            && (data.show === undefined || typeof data.show === 'boolean' || safeConditionTemplate(data.show, false))
+            && actionTarget(action, state);
+    }
     if (!fields(data, [
-        'name', 'duration', 'transition', 'message', 'color', 'icon',
-        'icon_animation_delay', 'icon_limit_loops', 'scroll', 'show',
-    ]) || !name(data.name)
+        'duration', 'transition', 'message', 'color', 'icon', 'icon_animation_delay', 'icon_limit_loops',
+        'scroll', ...(isAlert ? [] : ['name', 'show']),
+    ]) || (!isAlert && !name(data.name))
         || (data.message === undefined && data.icon === undefined)
         || (data.message !== undefined && !safeMessage(data.message))
         || (data.duration !== undefined && !inRange(data.duration, 1, 86400))
@@ -106,8 +116,12 @@ function screenAction(action, state) {
         || (data.icon_animation_delay !== undefined && !inRange(data.icon_animation_delay, 10, 60000))
         || (data.icon_limit_loops !== undefined && !inRange(data.icon_limit_loops, 0, 2147483647))
         || (data.scroll !== undefined && !['auto', 'off', 'always'].includes(data.scroll))
-        || (data.show !== undefined && typeof data.show !== 'boolean' && !safeConditionTemplate(data.show, false))
-        || !fields(action.target, ['entity_id'])) return false;
+        || (data.show !== undefined && typeof data.show !== 'boolean' && !safeConditionTemplate(data.show, false))) return false;
+    return actionTarget(action, state);
+}
+
+function actionTarget(action, state) {
+    if (!fields(action.target, ['entity_id'])) return false;
     if (expression(action.target.entity_id) === 'pixelit_display') action.target.entity_id = display;
     return replaceDisplay(action.target, state) && saveNote(action, state);
 }
@@ -210,6 +224,7 @@ function automation(document, state) {
 }
 
 function screenExample(data) {
+    if (data.screen) return { screen: data.screen };
     const example = {};
     if (data.message !== undefined) {
         const template = expression(data.message);
@@ -234,6 +249,48 @@ function screenExample(data) {
     return example;
 }
 
+function portableAlert(data) {
+    if ([data.message, data.color, data.icon].some(value => expression(value))) return null;
+    if (data.screen) return { screen: data.screen, duration: data.duration ?? 10, recipe: null };
+    const { text, iconId, iconAnimationDelay, iconLimitLoops } = screenExample(data);
+    const screen = text ? { text } : {};
+    if (data.transition !== undefined) {
+        const animation = data.transition.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+        screen.switchAnimation = animation === 'none' ? { aktiv: false } : { aktiv: true, animation };
+        if (animation === 'zigzagWipe') screen.switchAnimation.hexColor = data.color ?? '#FFFFFF';
+    }
+    return {
+        screen,
+        duration: data.duration ?? 10,
+        recipe: null,
+        ...(iconId === undefined ? {} : { icon: { id: iconId, animationDelay: iconAnimationDelay, limitLoops: iconLimitLoops } }),
+    };
+}
+
+async function resolvePortableAlertIcon(content, getBitmap) {
+    const { icon, screen, ...flow } = content;
+    if (!icon) return content;
+    const item = await getBitmap(icon.id);
+    const width = Number(item?.sizeX);
+    const pixels = item?.rgB565Array;
+    if (![8, 32].includes(width) || Number(item.sizeY) !== 8 || typeof pixels !== 'string' || pixels.length > 12288) return null;
+
+    let frames;
+    try {
+        frames = JSON.parse(`[${pixels.trim().replace(/,$/, '')}]`);
+    } catch {
+        return null;
+    }
+    if (frames.length * width * 8 > 1792) return null;
+    const bitmap = { position: { x: 0, y: 0 }, size: { width, height: 8 } };
+    const embedded = frames.length === 1
+        ? { bitmap: { ...bitmap, data: frames[0] } }
+        : { bitmapAnimation: { ...bitmap, data: frames, animationDelay: icon.animationDelay, limitLoops: icon.limitLoops } };
+    const withIcon = { ...screen, ...embedded };
+    if (screen.text) withIcon.text = { ...screen.text, position: { x: width + 1, y: 1 } };
+    return validScreen(withIcon) ? { ...flow, screen: withIcon } : null;
+}
+
 function importHomeAssistant(source) {
     if (typeof source !== 'string' || Buffer.byteLength(source) > 65536) return null;
     let document;
@@ -244,9 +301,14 @@ function importHomeAssistant(source) {
     }
     if (!validateTree(document, 0, new WeakSet(), { remaining: 1200 })) return null;
     const state = { entity: null, alerts: 0, repeats: false, triggers: new Set(), notes: [] };
-    const isScreenAction = document?.action === 'pixelit.set_screen';
-    const valid = isScreenAction ? screenAction(document, state) : automation(document, state) && state.alerts;
+    const isAlert = document?.action === 'pixelit.show_alert';
+    const isScreenAction = document?.action === 'pixelit.set_screen' || isAlert;
+    const valid = isScreenAction ? screenAction(document, state, isAlert) : automation(document, state) && state.alerts;
     if (!valid) return null;
+    if (isAlert) {
+        const portable = portableAlert(document.data);
+        if (portable) return portable;
+    }
     const comment = state.notes.flatMap(note => note.trim().split(/\r?\n/))
         .map(line => '# ' + line + '\n').join('');
     const exported = yaml.dump(document, { schema: yaml.JSON_SCHEMA, noRefs: true, lineWidth: 96 });
@@ -270,4 +332,4 @@ function withHomeAssistantPreview(flow) {
     return preview ? { ...flow, recipe: { ...recipe, preview } } : flow;
 }
 
-module.exports = { importHomeAssistant, withHomeAssistantPreview };
+module.exports = { importHomeAssistant, resolvePortableAlertIcon, withHomeAssistantPreview };

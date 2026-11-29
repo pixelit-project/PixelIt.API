@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const yaml = require('js-yaml');
-const { importHomeAssistant, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
+const { importHomeAssistant, resolvePortableAlertIcon, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
 
 const countdown = `
 conditions:
@@ -166,4 +166,35 @@ test('preserves Christmas countdown templates and previews the icon before Chris
     assert.equal(importHomeAssistant(yaml.dump(action)), null);
     action.data.icon = '{{ 798 if (24 - now().day) > 0 else 2147483648 }}';
     assert.equal(importHomeAssistant(yaml.dump(action)), null);
+});
+
+test('static Home Assistant alerts are portable and embed the actual Gallery icon', async () => {
+    const source = {
+        action: 'pixelit.show_alert',
+        target: { entity_id: 'light.pixelit' },
+        data: { message: 'Waschmaschine fertig', duration: 5, icon: 42, transition: 'pixel_dissolve' },
+    };
+    const imported = importHomeAssistant(JSON.stringify(source));
+    assert.equal(imported.recipe, null);
+    const flow = await resolvePortableAlertIcon(imported, id => {
+        assert.equal(id, 42);
+        return { sizeX: 8, sizeY: 8, rgB565Array: JSON.stringify(Array(64).fill(63488)) };
+    });
+    assert.equal(flow.duration, 5);
+    assert.equal(flow.screen.text.textString, 'Waschmaschine fertig');
+    assert.deepEqual(flow.screen.text.position, { x: 9, y: 1 });
+    assert.equal(flow.screen.bitmap.data[0], 63488);
+    assert.equal(flow.screen.switchAnimation.animation, 'pixelDissolve');
+    assert.equal(await resolvePortableAlertIcon(imported, () => null), null);
+});
+
+test('alerts with runtime templates and named screen saves retain native behavior', () => {
+    const target = { entity_id: 'light.pixelit' };
+    const alert = { action: 'pixelit.show_alert', target, data: { message: "{{ '%02d' | format(60 - now().second) }}", duration: 5 } };
+    const save = { action: 'pixelit.set_screen', target, data: { name: 'Example', screen: { clock: {} }, duration: 15 } };
+    for (const action of [alert, save]) {
+        const flow = importHomeAssistant(JSON.stringify(action));
+        assert.equal(flow.recipe.kind, 'action');
+        assert.deepEqual(yaml.load(flow.recipe.yaml).data, action.data);
+    }
 });
