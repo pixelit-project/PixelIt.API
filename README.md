@@ -254,6 +254,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+### 2.6.8 (2026-11-30)
+
 - (o0shojo0o) Accept optional gallery previews for native alert recipes.
 
 ### 2.6.7 (2026-11-30)
