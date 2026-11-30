@@ -254,6 +254,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+- (o0shojo0o) Store and export complete Node-RED flows and Home Assistant automations.
+
 ### 2.6.6 (2026-11-30)
 
 - (o0shojo0o) Load all GitHub release pages so older firmware versions appear in device statistics.

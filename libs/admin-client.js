@@ -732,9 +732,9 @@ let flowQueueHidden = false;
 function renderFlowCode(flow) {
     const isYaml = flow.recipe?.platform === 'home-assistant';
     const language = isYaml ? 'yaml' : 'json';
-    const source = isYaml
+    const source = flow.recipe?.source ?? (isYaml
         ? flow.recipe.yaml
-        : JSON.stringify({ screen: flow.screen, duration: flow.duration, ...(flow.recipe ? { recipe: flow.recipe } : {}) }, null, 2);
+        : JSON.stringify({ screen: flow.screen, duration: flow.duration, ...(flow.recipe ? { recipe: flow.recipe } : {}) }, null, 2));
     const details = createElement('details', 'report-details');
     const summary = createElement('summary', '', isYaml ? 'Show Home Assistant YAML' : 'Show flow JSON');
     details.append(summary);
@@ -766,7 +766,7 @@ function renderFlowCard(flow) {
         reason.append(createElement('strong', '', 'Report reason'), document.createTextNode(flow.reason));
         body.append(reason);
     }
-    const incomplete = flow.recipe?.platform === 'home-assistant' && !['automation', 'action'].includes(flow.recipe.kind);
+    const incomplete = flow.recipe?.platform === 'home-assistant' && !['automation', 'action', 'complete'].includes(flow.recipe.kind);
     if (incomplete) {
         body.append(createElement('p', 'reason', 'Incomplete automation. Resubmit the full YAML with triggers and actions to publish this flow.'));
     }

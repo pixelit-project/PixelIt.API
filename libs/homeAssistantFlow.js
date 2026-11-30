@@ -383,6 +383,22 @@ function importHomeAssistant(source) {
     };
 }
 
+function deriveAutomationExample(document) {
+    const actions = [];
+    function collect(value) {
+        if (!value || typeof value !== 'object') return;
+        if (['pixelit.set_screen', 'pixelit.show_alert'].includes(value.action ?? value.service)) {
+            actions.push(value);
+            return;
+        }
+        Object.values(value).forEach(collect);
+    }
+    collect(document.actions ?? document.action);
+    if (actions.length !== 1) return null;
+    const { service, ...action } = actions[0];
+    return importHomeAssistant(JSON.stringify({ ...action, action: action.action ?? service }));
+}
+
 function withHomeAssistantPreview(flow) {
     const { recipe } = flow;
     if (recipe?.platform !== 'home-assistant' || recipe.kind !== 'action') return flow;
@@ -393,4 +409,4 @@ function withHomeAssistantPreview(flow) {
     return preview ? { ...flow, recipe: { ...recipe, preview } } : flow;
 }
 
-module.exports = { importHomeAssistant, resolvePortableAlertIcon, withHomeAssistantPreview };
+module.exports = { importHomeAssistant, deriveAutomationExample, resolvePortableAlertIcon, withHomeAssistantPreview };

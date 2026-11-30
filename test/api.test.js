@@ -53,6 +53,7 @@ stub('../libs/flowRepo', {
         flowSubmissions.push(flow);
         return flowSubmissions.length;
     },
+    completeExport: async id => flowSubmissions[id - 1]?.recipe ?? null,
     list: async query => {
         flowQueries.push(query);
         return { flows: [], more: false };
@@ -489,4 +490,56 @@ test('preview returns a normalized screen without publishing or revealing the so
     assert.equal(example.iconRequested, true);
     assert.equal(example.iconId, undefined);
     assert.equal(flowSubmissions.length, count);
+});
+
+test('complete Node-RED exports preserve the graph and require confirmation of the public source', async () => {
+    const nodes = [
+        { id: 'tab', type: 'tab' },
+        { id: 'branch', type: 'switch', z: 'tab', wires: [['wait'], ['display']] },
+        { id: 'wait', type: 'delay', z: 'tab', timeout: '3', wires: [['display']] },
+        { id: 'display', type: 'Core', z: 'tab', ip: 'private-address', uuid: 'private-id', credentials: { token: 'private-token' } },
+    ];
+    const submission = { name: 'Branch', author: 'Contributor', description: 'Branch and wait', nodeRed: nodes, complete: true };
+    const { prepared, flow } = JSON.parse((await request('/api/flows/preview', submission)).text);
+    assert.equal(flow, null);
+    assert.doesNotMatch(prepared.source, /private-/);
+    assert.equal((await request('/api/flows', submission)).status, 400);
+    assert.equal((await request('/api/flows', { ...submission, confirmation: prepared.confirmation,
+        nodeRed: [...nodes, { id: 'extra', type: 'debug' }] })).status, 400);
+
+    const published = await request('/api/flows', { ...submission, confirmation: prepared.confirmation });
+    assert.equal(published.status, 201);
+    const { id } = JSON.parse(published.text);
+    const downloaded = await request('/api/flows/' + id + '/export');
+    assert.equal(downloaded.status, 200);
+    const recipe = JSON.parse(downloaded.text);
+    assert.equal(recipe.source, prepared.source);
+    assert.equal(recipe.version, 1);
+    const graph = JSON.parse(recipe.source);
+    assert.deepEqual(graph.slice(0, 3), nodes.slice(0, 3));
+    assert.equal(graph[3].ip, '');
+    assert.equal((await request('/api/flows/4294967295/export')).status, 404);
+    assert.equal((await request('/api/flows?complete=1')).status, 200);
+    assert.equal(flowQueries.at(-1).complete, true);
+});
+
+test('complete Home Assistant exports preserve automation logic and accept a separate example', async () => {
+    const yaml = require('js-yaml');
+    const triggers = [{ trigger: 'state', entity_id: 'binary_sensor.door' }];
+    const actions = [{ choose: [{ conditions: [{ condition: 'trigger', id: 'door' }],
+        sequence: [{ delay: '00:00:05' }, { action: 'pixelit.show_alert', target: { device_id: 'private-display' },
+            data: { message: 'Door open', duration: 2 } }] }] }];
+    const exampleScreen = { text: { textString: 'Door', position: { x: 0, y: 0 } } };
+    const submission = { complete: true, homeAssistant: JSON.stringify({ triggers, actions }), exampleScreen };
+    const response = await request('/api/flows/preview', submission);
+    assert.equal(response.status, 200);
+    const { prepared, flow } = JSON.parse(response.text);
+    const automation = yaml.load(prepared.source);
+    assert.deepEqual(flow.screen, exampleScreen);
+    assert.deepEqual(automation.triggers, triggers);
+    assert.deepEqual(automation.actions[0].choose[0].conditions, actions[0].choose[0].conditions);
+    assert.deepEqual(automation.actions[0].choose[0].sequence[0], { delay: '00:00:05' });
+    assert.deepEqual(automation.actions[0].choose[0].sequence[1].target, { entity_id: 'light.pixelit' });
+    assert.equal((await request('/api/flows/preview', { ...submission, homeAssistant: 'actions: []' })).status, 400);
+    assert.equal((await request('/api/flows/preview', { ...submission, homeAssistant: 'triggers: &loop [*loop]\nactions: []' })).status, 400);
 });

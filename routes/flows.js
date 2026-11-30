@@ -1,8 +1,9 @@
+const { readCompleteExport } = require('../libs/completeFlow');
 const asyncRoute = require('../libs/asyncRoute');
 const log = require('../libs/logger');
 const repo = require('../libs/flowRepo');
 const bitmapRepo = require('../libs/pixelItRepo');
-const { importHomeAssistant, resolvePortableAlertIcon, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
+const { importHomeAssistant, deriveAutomationExample, resolvePortableAlertIcon, withHomeAssistantPreview } = require('../libs/homeAssistantFlow');
 const { validScreen, importNodeRed, animatedScreen } = require('../libs/flowValidation');
 const { reportLimiter, saveBitmapLimiter, ratingWriteLimiter, adminReadLimiter, adminActionLimiter } = require('../libs/rateLimit');
 
@@ -21,6 +22,36 @@ async function readFlowSource(body) {
     const { nodeRed, homeAssistant, screen, duration } = body;
     if ([nodeRed, homeAssistant, screen].filter(value => value !== undefined).length !== 1) {
         return { error: 'Submit one source per flow.' };
+    }
+    if (body.complete === true) {
+        if (screen !== undefined || (body.exampleScreen !== undefined && !validScreen(body.exampleScreen))) {
+            return { error: 'Use a Node-RED or Home Assistant export and an optional valid PixelIt example screen.' };
+        }
+        let prepared;
+        try {
+            prepared = readCompleteExport(nodeRed, homeAssistant);
+        } catch (error) {
+            return { error: error.message };
+        }
+        const { confirmation, document, ...recipe } = prepared;
+        let derived = null;
+        if (body.exampleScreen === undefined) {
+            try {
+                derived = nodeRed === undefined ? deriveAutomationExample(document) : importNodeRed(document);
+            } catch {
+                // Native flows can contain types and settings outside the portable preview format.
+            }
+        }
+        if (derived?.icon) derived = await resolvePortableAlertIcon(derived, bitmapRepo.getBMPByID);
+        const example = body.exampleScreen ?? (validScreen(derived?.screen) ? derived.screen : null);
+        return {
+            confirmation,
+            content: {
+                screen: example,
+                duration: 0,
+                recipe: { ...recipe, kind: 'complete', ...(!example && derived?.recipe?.preview ? { preview: derived.recipe.preview } : {}) },
+            },
+        };
     }
     let content = homeAssistant !== undefined ? importHomeAssistant(homeAssistant)
         : nodeRed !== undefined ? importNodeRed(nodeRed)
@@ -56,13 +87,27 @@ function registerFlowRoutes(app) {
             return res.status(400).json({ error: 'Invalid gallery filters.' });
         }
         res.set('Cache-Control', 'no-store');
-        const result = await repo.list({ search, sort, offset, uuid, type, motion: motion ? Number(motion === 'animated') : null });
+        const result = await repo.list({ search, sort, offset, uuid, type, complete: req.query.complete === '1', motion: motion ? Number(motion === 'animated') : null });
         res.json({ ...result, flows: result.flows.map(withHomeAssistantPreview) });
     }));
 
+    app.get('/api/flows/:id/export', asyncRoute(async (req, res) => {
+        const id = Number(req.params.id);
+        const recipe = validId(id) ? await repo.completeExport(id) : null;
+        if (!recipe) return res.status(404).json({ error: 'Flow export unavailable.' });
+        res.set('Cache-Control', 'no-store').json(recipe);
+    }));
+
     app.post('/api/flows/preview', asyncRoute(async (req, res) => {
-        const { content, error } = await readFlowSource(req.body || {});
+        const { content, confirmation, error } = await readFlowSource(req.body || {});
         if (error) return res.status(400).json({ error });
+        if (confirmation) {
+            const { source, ...recipe } = content.recipe;
+            return res.set('Cache-Control', 'no-store').json({
+                flow: content.screen || recipe.preview ? { screen: content.screen, recipe } : null,
+                prepared: { source, platform: recipe.platform, confirmation },
+            });
+        }
         const preview = content.recipe?.platform === 'home-assistant'
             ? (content.recipe.preview ? { recipe: { platform: 'home-assistant', preview: content.recipe.preview } } : null)
             : { screen: content.screen };
@@ -77,11 +122,14 @@ function registerFlowRoutes(app) {
         if (!name || !description || !author) {
             return res.status(400).json({ error: 'Enter a name, author and description within the stated limits.' });
         }
-        const { content, error } = await readFlowSource(req.body || {});
+        const { content, confirmation, error } = await readFlowSource(req.body || {});
         if (error) return res.status(400).json({ error });
+        if (confirmation && req.body.confirmation !== confirmation) {
+            return res.status(400).json({ error: 'Review and confirm the prepared flow before publishing.' });
+        }
         const id = await repo.submit({
             ...content, name, description, author,
-            animated: content.animated ?? animatedScreen(content.screen),
+            animated: content.animated ?? animatedScreen(content.screen ?? {}),
         });
         log.info('Flow {flowId} published.', { flowId: id });
         res.status(201).json({ id, status: 'published' });

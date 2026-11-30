@@ -1,6 +1,6 @@
 # Flow Gallery
 
-The gallery stores PixelIt screen objects and native Node-RED or Home Assistant alert recipes.
+The gallery stores PixelIt screens, native alert recipes, and complete Node-RED flows and Home Assistant automations.
 Universal and native flows are published after validation. The gallery uses the
 same database, moderator sessions, and write rate limits as the Pixel Gallery.
 
@@ -18,6 +18,33 @@ same database, moderator sessions, and write rate limits as the Pixel Gallery.
   UUID header as Pixel Gallery. A new vote replaces that device's previous vote.
 - `POST /api/flows/:id/report` accepts a `reason` of up to 1,000 characters.
   Only one unresolved report is kept per published flow.
+
+## Complete flows
+
+Set `complete: true` with a Node-RED export array in `nodeRed` or a Home Assistant
+automation in `homeAssistant`. The Home Assistant source needs top-level trigger
+and action blocks. An optional `exampleScreen` takes a PixelIt screen object.
+When available, the service can also derive a preview from the automation.
+
+Send the source to `POST /api/flows/preview` first. The response includes
+`prepared.source`, the exact JSON or YAML that will be public, together with
+`prepared.platform` and `prepared.confirmation`. After reviewing the source,
+send the same input and the confirmation value as `confirmation` to
+`POST /api/flows` with the gallery metadata. The prepared export is limited to
+64 KiB. The API handles the export as data. It never runs the flow.
+
+The preparation clears Node-RED PixelIt Core connection settings, replaces
+recognized PixelIt screen HTTP URLs with `http://pixelit.local/api/screen`,
+and uses `light.pixelit` for Home Assistant PixelIt action targets. It removes
+common credential fields and Home Assistant's internal automation ID. Review
+code, templates, comments, and other configuration values for any remaining
+credentials or personal data before publishing.
+
+Use `GET /api/flows?complete=1` to include complete flows alongside existing
+entries. Complete entries have `recipe.kind: "complete"` and
+`recipe.version: 1`. Fetch their source on demand through
+`GET /api/flows/:id/export`. Only published exports are available. The response
+includes the platform, version, kind, and original prepared source.
 
 Review submissions and reports under **Flow moderation** in the admin UI.
 Expand the code section to see highlighted JSON or Home Assistant YAML.

@@ -19,13 +19,13 @@ const sorts = new Map([
 
 const typeFilters = new Map([
     ['universal', 'AND f.recipe IS NULL'],
-    ['node-red', `AND f.recipe IS NOT NULL AND JSON_EXTRACT(f.recipe, '$.platform') IS NULL`],
+    ['node-red', `AND f.recipe IS NOT NULL AND (JSON_EXTRACT(f.recipe, '$.platform') IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(f.recipe, '$.platform')) = 'node-red')`],
     ['home-assistant', `AND JSON_UNQUOTE(JSON_EXTRACT(f.recipe, '$.platform')) = 'home-assistant'`],
 ]);
 
-async function list({ search, motion, sort, offset, uuid, type }) {
+async function list({ search, motion, sort, offset, uuid, type, complete }) {
     const [rows] = await pool.execute(
-        `SELECT f.id, f.name, f.description, f.author, f.screen, f.duration, f.recipe, f.animated, f.created_at AS createdAt,
+        `SELECT f.id, f.name, f.description, f.author, f.screen, f.duration, JSON_REMOVE(f.recipe, '$.source') AS recipe, f.animated, f.created_at AS createdAt,
                 COALESCE(r.average, 0) AS average, COALESCE(r.votes, 0) AS votes,
                 own.stars AS myRating
          FROM pixel_it_flows f
@@ -37,12 +37,22 @@ async function list({ search, motion, sort, offset, uuid, type }) {
          WHERE f.status = 'published'
            AND (INSTR(f.name, ?) > 0 OR CAST(f.id AS CHAR) = ? OR ? = '')
            AND (? IS NULL OR f.animated = ?)
+           AND (? OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(f.recipe, '$.kind')), '') <> 'complete')
            ${typeFilters.get(type) || ''}
          ORDER BY ${sorts.get(sort) || 'f.id DESC'}
          LIMIT 13 OFFSET ?`,
-        [uuid, search, search.replace(/^#/, ''), search, motion, motion, offset]
+        [uuid, search, search.replace(/^#/, ''), search, motion, motion, Boolean(complete), offset]
     );
     return { flows: rows.slice(0, 12), more: rows.length > 12 };
+}
+
+async function completeExport(id) {
+    const [[row]] = await pool.execute(
+        `SELECT recipe FROM pixel_it_flows
+         WHERE id = ? AND status = 'published' AND JSON_UNQUOTE(JSON_EXTRACT(recipe, '$.kind')) = 'complete'`,
+        [id]
+    );
+    return row?.recipe ?? null;
 }
 
 async function submit({ name, description, author, screen, animated, duration, recipe }) {
@@ -133,7 +143,7 @@ async function review(id, decision, actor) {
         );
         const status = decisions.get(decision);
         const recipe = rows[0]?.recipe;
-        const incomplete = recipe?.platform === 'home-assistant' && !['automation', 'action'].includes(recipe.kind);
+        const incomplete = recipe?.platform === 'home-assistant' && !['automation', 'action', 'complete'].includes(recipe.kind);
         if (!status || rows[0]?.status !== status.from || (status.to === 'published' && status.from !== 'published' && incomplete)) {
             await connection.rollback();
             return false;
@@ -160,4 +170,4 @@ async function review(id, decision, actor) {
     }
 }
 
-module.exports = { list, submit, rate, report, reviewQueue, review };
+module.exports = { list, completeExport, submit, rate, report, reviewQueue, review };
