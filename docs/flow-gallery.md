@@ -11,9 +11,12 @@ same database, moderator sessions, and write rate limits as the Pixel Gallery.
 - `POST /api/flows` accepts `name`, `description`, `author`, and either a
   `screen` with an optional `duration` in whole seconds, a `nodeRed` array,
   or a `homeAssistant` string containing YAML or JSON.
+  For native recipes, an optional `exampleScreen` overrides the gallery preview
+  without modifying the alert or action. The listing exposes it as `previewScreen`.
   The response contains the flow ID and a status of `published`.
 - `POST /api/flows/preview` accepts the same source fields as a submission and
-  returns preview data without publishing the flow.
+  returns preview data without publishing the flow. Pass `includePreviewOptions: true`
+  to identify native recipes eligible for a custom preview.
 - `POST /api/flows/:id/rating` accepts `stars` from 1 to 5, with the same
   UUID header as Pixel Gallery. A new vote replaces that device's previous vote.
 - `POST /api/flows/:id/report` accepts a `reason` of up to 1,000 characters.
@@ -76,7 +79,8 @@ include trigger, light state and time-template conditions, Choose, delays, and
 repeat-while blocks with a bounded repeat index and a final delay. For screen
 and alert fields, the import accepts combinations of supported read-only
 template expressions, including entity reads, filters, arithmetic, comparisons,
-conditional values and literal mappings. The API parses the expressions without
+conditional values and literal mappings.
+The API parses the expressions without
 running them. Template statements, arbitrary methods and unsupported actions
 are outside the supported format. A shared template targets a single display. Both actions and
 state conditions use the placeholder `light.pixelit` in the exported YAML.

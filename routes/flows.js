@@ -68,7 +68,10 @@ async function readFlowSource(body) {
                 : 'Use a supported PixelIt screen or manual Node-RED text alert.',
         };
     }
-    return { content };
+    if (body.exampleScreen !== undefined && (!content.recipe || !validScreen(body.exampleScreen))) {
+        return { error: 'Only native flows accept a separate PixelIt example screen.' };
+    }
+    return { content: body.exampleScreen ? { ...content, previewScreen: body.exampleScreen } : content };
 }
 
 function registerFlowRoutes(app) {
@@ -108,10 +111,14 @@ function registerFlowRoutes(app) {
                 prepared: { source, platform: recipe.platform, confirmation },
             });
         }
+        if (content.previewScreen) {
+            return res.set('Cache-Control', 'no-store').json({ flow: { screen: content.previewScreen } });
+        }
         const preview = content.recipe?.platform === 'home-assistant'
             ? (content.recipe.preview ? { recipe: { platform: 'home-assistant', preview: content.recipe.preview } } : null)
             : { screen: content.screen };
-        res.set('Cache-Control', 'no-store').json({ flow: preview });
+        const native = req.body?.includePreviewOptions === true && Boolean(content.recipe);
+        res.set('Cache-Control', 'no-store').json({ flow: preview, ...(native ? { native: true } : {}) });
     }));
 
     app.post('/api/flows', saveBitmapLimiter, asyncRoute(async (req, res) => {

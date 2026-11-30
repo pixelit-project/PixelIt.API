@@ -543,3 +543,25 @@ test('complete Home Assistant exports preserve automation logic and accept a sep
     assert.equal((await request('/api/flows/preview', { ...submission, homeAssistant: 'actions: []' })).status, 400);
     assert.equal((await request('/api/flows/preview', { ...submission, homeAssistant: 'triggers: &loop [*loop]\nactions: []' })).status, 400);
 });
+
+test('a custom gallery preview is available only for native recipes', async () => {
+    const screen = { text: { textString: 'Actual screen', position: { x: 0, y: 0 } } };
+    const exampleScreen = { bitmap: { position: { x: 0, y: 0 }, size: { width: 1, height: 1 }, data: [65535] } };
+    const metadata = { name: 'Example image', author: 'Contributor', description: 'Custom preview' };
+    const homeAssistant = JSON.stringify({
+        action: 'pixelit.set_screen',
+        target: { entity_id: 'light.pixelit' },
+        data: { name: 'Weather', message: 'Sunny' },
+    });
+    const native = await request('/api/flows/preview', { homeAssistant, includePreviewOptions: true });
+    assert.equal(JSON.parse(native.text).native, true);
+    const submission = { ...metadata, homeAssistant, exampleScreen };
+    const preview = await request('/api/flows/preview', submission);
+    assert.deepEqual(JSON.parse(preview.text).flow.screen, exampleScreen);
+    assert.equal((await request('/api/flows', submission)).status, 201);
+    assert.deepEqual(flowSubmissions.at(-1).screen, {});
+    assert.deepEqual(flowSubmissions.at(-1).previewScreen, exampleScreen);
+    assert.equal(flowSubmissions.at(-1).recipe.preview.text.textString, 'Sunny');
+    assert.equal((await request('/api/flows', { ...metadata, screen, exampleScreen })).status, 400);
+    assert.equal((await request('/api/flows', { ...submission, exampleScreen: {} })).status, 400);
+});

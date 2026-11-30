@@ -254,6 +254,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+- (o0shojo0o) Accept optional gallery previews for native alert recipes.
+
 ### 2.6.7 (2026-11-30)
 
 - (o0shojo0o) Store and export complete Node-RED flows and Home Assistant automations.

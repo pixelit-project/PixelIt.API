@@ -43,7 +43,12 @@ async function list({ search, motion, sort, offset, uuid, type, complete }) {
          LIMIT 13 OFFSET ?`,
         [uuid, search, search.replace(/^#/, ''), search, motion, motion, Boolean(complete), offset]
     );
-    return { flows: rows.slice(0, 12), more: rows.length > 12 };
+    const flows = rows.slice(0, 12).map(row => {
+        if (!row.recipe?.previewScreen) return row;
+        const { previewScreen, ...recipe } = row.recipe;
+        return { ...row, previewScreen, recipe: Object.keys(recipe).length ? recipe : null };
+    });
+    return { flows, more: rows.length > 12 };
 }
 
 async function completeExport(id) {
@@ -55,11 +60,12 @@ async function completeExport(id) {
     return row?.recipe ?? null;
 }
 
-async function submit({ name, description, author, screen, animated, duration, recipe }) {
+async function submit({ name, description, author, screen, animated, duration, recipe, previewScreen }) {
+    const storedRecipe = previewScreen ? { ...recipe, previewScreen } : recipe;
     const [result] = await pool.execute(
         `INSERT INTO pixel_it_flows (name, description, author, screen, animated, duration, recipe, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'published')`,
-        [name, description, author, JSON.stringify(screen), animated, duration, recipe ? JSON.stringify(recipe) : null]
+        [name, description, author, JSON.stringify(screen), animated, duration, storedRecipe ? JSON.stringify(storedRecipe) : null]
     );
     return result.insertId;
 }
