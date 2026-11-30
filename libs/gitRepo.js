@@ -2,6 +2,7 @@ const axios = require('axios').default;
 const ini = require('ini');
 const log = require('./logger');
 const requestTimeout = 10000;
+const releasesUrl = 'https://api.github.com/repos/pixelit-project/PixelIt/releases';
 
 function upstreamError(error) {
     const failure = new Error('GitHub request failed');
@@ -18,13 +19,23 @@ async function getGitReleases() {
 
     const gitReleases = [];
     try {
-        const res = await axios.get('https://api.github.com/repos/pixelit-project/PixelIt/releases', authConf);
-        const releases = res.data.filter(release => !release.draft);
+        const releases = [];
+        let page = 1;
+        let response;
+        do {
+            response = await axios.get(releasesUrl, {
+                ...authConf,
+                params: { per_page: 100, page },
+            });
+            releases.push(...response.data.filter(release => !release.draft));
+            page += 1;
+        } while (/;\s*rel="next"/.test(response.headers.link ?? ''));
+
         log.info('GitAPIRateLimit: Limit: {rateLimitLimit}, Remaining: {rateLimitRemaining}, Used: {rateLimitUsed}, Reset at {rateLimitReset}', {
-            rateLimitLimit: res.headers['x-ratelimit-limit'],
-            rateLimitRemaining: res.headers['x-ratelimit-remaining'],
-            rateLimitUsed: res.headers['x-ratelimit-used'],
-            rateLimitReset: new Date(res.headers['x-ratelimit-reset'] * 1000).toLocaleString()
+            rateLimitLimit: response.headers['x-ratelimit-limit'],
+            rateLimitRemaining: response.headers['x-ratelimit-remaining'],
+            rateLimitUsed: response.headers['x-ratelimit-used'],
+            rateLimitReset: new Date(response.headers['x-ratelimit-reset'] * 1000).toLocaleString()
         });
 
         for (const release of releases) {

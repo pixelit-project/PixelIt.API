@@ -6,6 +6,7 @@ require.cache[require.resolve('axios')] = { loaded: true, exports: {
 } };
 require.cache[require.resolve('../libs/logger')] = { loaded: true, exports: { info: () => {}, error: () => {} } };
 const repo = require('../libs/gitRepo');
+const { cleanStats } = require('../libs/tools');
 
 test('GitHub requests have a timeout and tokens are limited to API requests', async () => {
     const previous = process.env.GITHUB_TOKEN;
@@ -46,6 +47,37 @@ test('release parsing tolerates missing optional metadata and skips drafts', asy
     assert.equal(releases[0].downloads, 0);
     assert.deepEqual(releases[0].fwdownloads, []);
     assert.deepEqual(releases[0].releaseNoteArray, ['']);
+});
+
+test('release pages are loaded in order and older releases are recognized in statistics', async () => {
+    const pages = [];
+    get = async (url, { params }) => {
+        assert.equal(url, 'https://api.github.com/repos/pixelit-project/PixelIt/releases');
+        assert.equal(params.per_page, 100);
+        pages.push(params.page);
+        if (params.page === 1) {
+            return {
+                headers: { link: `<${url}?per_page=100&page=2>; rel="next", <${url}?per_page=100&page=2>; rel="last"` },
+                data: [{ name: '3.3.3' }],
+            };
+        }
+        assert.equal(params.page, 2);
+        return {
+            headers: { link: `<${url}?per_page=100&page=1>; rel="prev"` },
+            data: [{ name: 'Draft', draft: true }, { tag_name: '2.7.0' }],
+        };
+    };
+
+    const releases = await repo.getGitReleases();
+    assert.deepEqual(pages, [1, 2]);
+    assert.deepEqual(releases.map(release => release.version), ['3.3.3', '2.7.0']);
+
+    const statistics = { versionStats: [{ version: '2.7.0', count: 5 }], buildStats: [] };
+    cleanStats(releases, statistics, []);
+    assert.deepEqual(statistics.versionStats, [
+        { version: '2.7.0', count: 5 },
+        { version: 'Unrecognized version', count: 0 },
+    ]);
 });
 
 test('GitHub failures propagate as upstream errors instead of cacheable empty data', async () => {

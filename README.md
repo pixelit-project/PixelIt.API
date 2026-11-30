@@ -254,6 +254,8 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 ### Unreleased
 
+- (o0shojo0o) Load all GitHub release pages so older firmware versions appear in device statistics.
+
 ### 2.6.5 (2026-11-29)
 
 - (o0shojo0o) Parse supported Home Assistant template expressions independently of the flow preview.
