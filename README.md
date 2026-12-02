@@ -258,6 +258,8 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 
 ### Unreleased
 
+### 2.6.11 (2026-12-02)
+
 - (o0shojo0o) Add structured HTTP access logs for the entire API.
 
 ### 2.6.9 (2026-12-02)
