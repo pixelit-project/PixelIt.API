@@ -248,11 +248,15 @@ Actions access** in the package settings to let that token publish images.
 
 Flow Gallery submission, export and moderation are described in [Flow Gallery](docs/flow-gallery.md).
 
+See [Telemetry statistics](docs/statistics.md) for the compact version view.
+
 ## Changelog
 
 - (o0shojo0o) Show beta and release candidate versions in device statistics.
 
 ### Unreleased
+
+- (o0shojo0o) Add a compact statistics view that includes the latest firmware release when devices report it.
 
 ### 2.6.8 (2026-11-30)
 

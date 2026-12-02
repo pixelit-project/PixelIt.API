@@ -280,13 +280,59 @@ test('version statistics show published prereleases separately', async () => {
     }
 });
 
+test('compact version statistics keep the latest release visible and preserve the full response', async () => {
+    const previousStatistics = statistics;
+    const previousReleases = releases;
+    const published = Array.from({ length: 10 }, (_, index) => ({
+        version: `3.2.${9 - index}`, count: index + 1,
+    }));
+    releases = published.map(({ version }) => ({ version }));
+    statistics = {
+        ...statistics,
+        versionStats: [...published, { version: 'dev', count: 25 }],
+    };
+    try {
+        const compact = await request('/api/Statistics');
+        assert.equal(compact.status, 200);
+        assert.deepEqual(JSON.parse(compact.text).versionStats, [
+            ...published.slice(2).reverse(),
+            published[0],
+            { version: 'Other versions', count: 2 },
+            { version: 'Unrecognized version', count: 25 },
+        ]);
+        const full = await request('/api/Statistics?versionView=full');
+        assert.deepEqual(JSON.parse(full.text).versionStats, [
+            ...published,
+            { version: 'Unrecognized version', count: 25 },
+        ]);
+        releases.unshift({ version: '3.3.0-rc.1', prerelease: true });
+        const zeroDevices = await request('/api/Statistics?versionView=compact');
+        assert.deepEqual(JSON.parse(zeroDevices.text).versionStats, [
+            ...published.slice(2).reverse(),
+            { version: 'Other versions', count: 3 },
+            { version: 'Unrecognized version', count: 25 },
+        ]);
+
+        releases = [releases.at(-1), ...releases.slice(1, -1)];
+        const alreadyRanked = await request('/api/Statistics?versionView=compact');
+        assert.deepEqual(JSON.parse(alreadyRanked.text).versionStats, [
+            ...published.slice(2).reverse(),
+            { version: 'Other versions', count: 3 },
+            { version: 'Unrecognized version', count: 25 },
+        ]);
+    } finally {
+        statistics = previousStatistics;
+        releases = previousReleases;
+    }
+});
+
 test('an empty database produces valid statistics and empty bitmap responses', async () => {
     releases = [];
     const response = await request('/api/Statistics');
     assert.equal(response.status, 200);
     assert.deepEqual(JSON.parse(response.text), {
         buildStats: [{ build: 'Custom', count: 0 }],
-        versionStats: [{ version: 'Unrecognized version', count: 0 }],
+        versionStats: [],
         matrixStats: [], countryStats: [], sensorStats: [],
     });
     assert.deepEqual(await request('/api/GetBMPNewst'), { status: 200, text: '{}' });

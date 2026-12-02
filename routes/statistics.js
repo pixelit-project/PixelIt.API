@@ -91,7 +91,7 @@ async function getStatistics(req, res) {
         }
     }
 
-    const result =
+    const { statistics: result = {}, latestVersion } =
         (await cache.getOrSet(
             'Statistics',
             async () => {
@@ -113,7 +113,10 @@ async function getStatistics(req, res) {
                     )) ?? [];
                 const statistics = await repo.getStatistics();
                 tools.cleanStats(releasesArray, statistics, officialBuilds);
-                return statistics;
+                return {
+                    statistics,
+                    latestVersion: releasesArray.find(release => release.version)?.version,
+                };
             },
             30
         )) ?? {};
@@ -126,7 +129,32 @@ async function getStatistics(req, res) {
         rateLimit: req.rateLimit,
         uuid: uuid,
     });
+    if (req.query.versionView !== 'full' && Array.isArray(result.versionStats)) {
+        res.send({ ...result, versionStats: compactVersionStats(result.versionStats, latestVersion) });
+        return;
+    }
     res.send(result);
+}
+
+function compactVersionStats(versionStats, latestVersion) {
+    // cleanStats appends the unrecognized bucket after the published versions.
+    const rankedVersions = versionStats.slice(0, -1).sort((a, b) => b.count - a.count);
+    const visibleVersions = rankedVersions.slice(0, 8);
+    const remainingVersions = rankedVersions.slice(8);
+    const latestIndex = remainingVersions.findIndex(entry => entry.version === latestVersion);
+    if (latestIndex !== -1) {
+        const [latest] = remainingVersions.splice(latestIndex, 1);
+        visibleVersions.push(latest);
+    }
+    const otherCount = remainingVersions.reduce((total, entry) => total + entry.count, 0);
+    if (otherCount > 0) {
+        visibleVersions.push({ version: 'Other versions', count: otherCount });
+    }
+    const unrecognized = versionStats.at(-1);
+    if (unrecognized?.count > 0) {
+        visibleVersions.push(unrecognized);
+    }
+    return visibleVersions;
 }
 
 module.exports = registerStatisticsRoutes;
