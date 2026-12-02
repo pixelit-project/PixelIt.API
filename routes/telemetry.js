@@ -19,7 +19,6 @@ async function saveTelemetry(req, res, next) {
         await repo.saveTelemetry(telemetry);
         log.info('{apiPath}: Successfully saved', {
             apiPath: 'Telemetry',
-            uuid: telemetry.uuid,
             sourceIP: tools.getIPFromRequest(req),
             client: tools.getClientFromRequest(req),
             rateLimit: req.rateLimit,

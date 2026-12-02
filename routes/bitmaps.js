@@ -20,7 +20,6 @@ async function getBitmapById(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
     const id = req.params.id;
-    const uuid = req.query.uuid || '';
 
     if (tools.isNumeric(id) == false) {
         log.warn('{apiPath}: {id} is not a valid ID!', {
@@ -30,7 +29,6 @@ async function getBitmapById(req, res) {
             rawUrl,
             useragent: req.useragent,
             rateLimit: req.rateLimit,
-            uuid: uuid,
         });
         res.status(400).send('Not valid ID');
         return;
@@ -52,7 +50,6 @@ async function getBitmapById(req, res) {
             rawUrl,
             useragent: req.useragent,
             rateLimit: req.rateLimit,
-            uuid: uuid,
         });
         res.status(400).send(`BMP ID: ${id} is not valide`);
         return;
@@ -66,7 +63,6 @@ async function getBitmapById(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
     res.send(bmp);
     if (res.statusCode === 200) {
@@ -78,7 +74,6 @@ async function getBitmapByIdV2(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
     const id = req.params.id;
-    const uuid = req.query.uuid || '';
 
     if (tools.isNumeric(id) == false) {
         log.warn('{apiPath}: {id} is not a valid ID!', {
@@ -88,7 +83,6 @@ async function getBitmapByIdV2(req, res) {
             rawUrl,
             useragent: req.useragent,
             rateLimit: req.rateLimit,
-            uuid: uuid,
         });
         res.status(400).send('Not valid ID');
         return;
@@ -110,7 +104,6 @@ async function getBitmapByIdV2(req, res) {
             rawUrl,
             useragent: req.useragent,
             rateLimit: req.rateLimit,
-            uuid: uuid,
         });
         res.status(400).send(`BMP ID: ${id} is not valide`);
         return;
@@ -124,7 +117,6 @@ async function getBitmapByIdV2(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
     res.send(bmp);
     if (res.statusCode === 200) {
@@ -143,7 +135,6 @@ async function recordIconDownload(iconId) {
 async function getNewestBitmap(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
-    const uuid = req.query.uuid || '';
     const bmp =
         (await cache.getOrSet(
             'GetBMPNewst',
@@ -160,7 +151,6 @@ async function getNewestBitmap(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
     res.send(bmp);
 }
@@ -168,7 +158,6 @@ async function getNewestBitmap(req, res) {
 async function getBitmaps(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
-    const uuid = req.query.uuid || '';
     const bmps =
         (await cache.getOrSet(
             'GetBMPAll',
@@ -184,7 +173,6 @@ async function getBitmaps(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
     res.send(bmps);
 }

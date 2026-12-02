@@ -8,7 +8,8 @@ function stub(moduleName, exports) {
 const noop = () => {};
 const loggedErrors = [];
 const loggedInfo = [];
-stub('../libs/logger', { info: (message, properties) => loggedInfo.push({ message, properties }), warn: noop, error: (message, properties) => loggedErrors.push({ message, properties }) });
+const loggedWarnings = [];
+stub('../libs/logger', { info: (message, properties) => loggedInfo.push({ message, properties }), warn: (message, properties) => loggedWarnings.push({ message, properties }), error: (message, properties) => loggedErrors.push({ message, properties }) });
 let save = async () => {};
 let saves = 0;
 let invalidations = 0;
@@ -95,6 +96,36 @@ function testRating(uuid) {
 const bitmap = { name: 'Test', userName: 'User', sizeX: 1, sizeY: 1, animated: false, rgb565array: '[65535]' };
 const telemetry = { uuid: 'a'.repeat(40), version: '3.3.3', type: 'esp32', matrix: { type: 1, name: 'Column major', width: 32, height: 8 }, sensors: [] };
 
+test('HTTP logs track public requests, rejected requests and failures without request secrets', async () => {
+    const marker = 'PRIVATE-QUERY-MARKER';
+    const success = await request(`/api/LastVersion?uuid=${marker}`);
+    const access = loggedInfo.findLast(event => event.properties?.outcome === 'completed');
+    assert.equal(access.properties.route, '/api/LastVersion');
+    assert.equal(access.properties.method, 'GET');
+    assert.equal(access.properties.status, success.status);
+    assert.equal(access.properties.contentLengthBytes, Buffer.byteLength(success.text));
+    assert.match(access.properties.requestId, /^[0-9a-f-]{36}$/);
+    assert.ok(access.properties.durationMs >= 0);
+    assert.doesNotMatch(JSON.stringify(loggedInfo), new RegExp(marker));
+
+    assert.equal((await request(`/api/unknown-${marker}`)).status, 404);
+    const rejected = loggedWarnings.at(-1).properties;
+    assert.equal(rejected.route, '(unmatched)');
+    assert.equal(rejected.status, 404);
+    assert.doesNotMatch(JSON.stringify(rejected), new RegExp(marker));
+
+    readFailure = Object.assign(new Error(marker), { status: 504, code: 'ETIMEDOUT' });
+    try {
+        assert.equal((await request('/api/LastVersion')).status, 504);
+        const failure = loggedErrors.at(-1).properties;
+        assert.equal(failure.errorCode, 'ETIMEDOUT');
+        assert.equal(failure.requestId, loggedWarnings.at(-1).properties.requestId);
+        assert.doesNotMatch(JSON.stringify(failure), new RegExp(marker));
+    } finally {
+        readFailure = undefined;
+    }
+});
+
 test('write endpoints validate input, wait for persistence, and report failures', async () => {
     for (const [path, body] of [['/api/SaveBitmap', bitmap], ['/api/Telemetry', telemetry]]) {
         const previousSaves = saves;
@@ -147,7 +178,7 @@ test('icon ratings validate, replace and log a device vote', async () => {
     assert.equal(update.status, 200);
     assert.deepEqual(JSON.parse(update.text), { iconId: 1, average: 1, count: 1, myRating: 1 });
     assert.deepEqual(await request(path, { iconId: 1, stars: 1 }, headers), update);
-    const ratingLog = loggedInfo.at(-1);
+    const ratingLog = loggedInfo.findLast(event => event.message.startsWith('Icon rating saved'));
     assert.match(ratingLog.message, /Icon rating saved/);
     assert.deepEqual(ratingLog.properties, { iconId: 1, stars: 1, voteCount: 1, sourceIP: '127.0.0.1' });
 

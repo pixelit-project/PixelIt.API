@@ -14,7 +14,6 @@ function registerReleaseRoutes(app) {
 async function getLastVersion(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
-    const uuid = req.query.uuid || '';
     const releases =
         (await cache.getOrSet(
             'Releases',
@@ -36,7 +35,6 @@ async function getLastVersion(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
 
     res.send(lastReleaseData);
@@ -45,7 +43,6 @@ async function getLastVersion(req, res) {
 async function getLastRelease(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
-    const uuid = req.query.uuid || '';
     const releases =
         (await cache.getOrSet(
             'Releases',
@@ -63,7 +60,6 @@ async function getLastRelease(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
 
     res.send(lastReleaseData);
@@ -72,7 +68,6 @@ async function getLastRelease(req, res) {
 async function getOfficialReleases(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
-    const uuid = req.query.uuid || '';
     const releasesArray =
         (await cache.getOrSet(
             'Releases',
@@ -97,7 +92,6 @@ async function getOfficialReleases(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
 
     res.send(data);
@@ -106,7 +100,6 @@ async function getOfficialReleases(req, res) {
 async function getReleases(req, res) {
     const sourceIP = tools.getIPFromRequest(req);
     const rawUrl = tools.getRawURLFromRequest(req);
-    const uuid = req.query.uuid || '';
     let releases =
         (await cache.getOrSet(
             'Releases',
@@ -132,7 +125,6 @@ async function getReleases(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
 
     res.send(releases);

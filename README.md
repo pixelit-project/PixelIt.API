@@ -250,11 +250,15 @@ Flow Gallery submission, export and moderation are described in [Flow Gallery](d
 
 See [Telemetry statistics](docs/statistics.md) for the compact version view.
 
+See [API logging](docs/logging.md) for Seq fields and filters.
+
 ## Changelog
 
 - (o0shojo0o) Show beta and release candidate versions in device statistics.
 
 ### Unreleased
+
+- (o0shojo0o) Add structured HTTP access logs for the entire API.
 
 ### 2.6.9 (2026-12-02)
 

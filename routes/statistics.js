@@ -36,7 +36,6 @@ async function getUserMap(req, res) {
                 sourceIP,
                 rawUrl,
                 useragent: req.useragent,
-                uuid: uuid,
                 rateLimit: req.rateLimit,
             });
             return;
@@ -59,7 +58,6 @@ async function getUserMap(req, res) {
         rawUrl,
         useragent: req.useragent,
         rateLimit: req.rateLimit,
-        uuid: uuid,
     });
     res.send({ coords: userMapData });
 }
@@ -85,7 +83,6 @@ async function getStatistics(req, res) {
                 sourceIP,
                 rawUrl,
                 useragent: req.useragent,
-                uuid: uuid,
                 rateLimit: req.rateLimit,
             });
             return;
@@ -122,19 +119,17 @@ async function getStatistics(req, res) {
             30
         )) ?? {};
 
-    log.info('{apiPath}: Statistics successfully delivered', {
-        apiPath: 'Statistics',
+    const versionView = req.query.versionView === 'full' ? 'full' : 'compact';
+    const response = versionView === 'compact' && Array.isArray(result.versionStats)
+        ? { ...result, versionStats: compactVersionStats(result.versionStats, latestVersion) }
+        : result;
+    log.info('Statistics delivered with {versionRows} version rows in {versionView} view, request {requestId}', {
         sourceIP,
-        rawUrl,
-        useragent: req.useragent,
-        rateLimit: req.rateLimit,
-        uuid: uuid,
+        requestId: req.requestId,
+        versionView,
+        versionRows: response.versionStats?.length ?? 0,
     });
-    if (req.query.versionView !== 'full' && Array.isArray(result.versionStats)) {
-        res.send({ ...result, versionStats: compactVersionStats(result.versionStats, latestVersion) });
-        return;
-    }
-    res.send(result);
+    res.send(response);
 }
 
 function compactVersionStats(versionStats, latestVersion) {

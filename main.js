@@ -1,11 +1,11 @@
 require('dotenv').config();
 const express = require('express');
+const { logRequest, logRequestError } = require('./libs/requestLog');
 const useragent = require('express-useragent');
 const bodyParser = require('body-parser');
 const cors = require('cors');
 const helmet = require('helmet');
 const log = require('./libs/logger');
-const tools = require('./libs/tools');
 const cache = require('./libs/cache');
 const moderationRepo = require('./libs/moderationRepo');
 const { apiLimiter } = require('./libs/rateLimit');
@@ -26,6 +26,7 @@ const app = express();
 app.set('trust proxy', process.env.TRUSTED_PROXIES
     ? process.env.TRUSTED_PROXIES.split(',').map(value => value.trim()).filter(Boolean)
     : false);
+app.use(logRequest);
 app.use(useragent.express());
 // adding Helmet to enhance your Rest API's security
 app.use(helmet());
@@ -51,20 +52,6 @@ const telegramNotifications = registerModerationRoutes(app, moderationRepo, cach
 registerFlowAdminRoutes(app);
 
 app.use((error, req, res, next) => {
-    const route = req.path.toLowerCase().replace(/\/+$/, '');
-    if (/^\/api\/(?:admin\/)?flows(?:\/|$)/.test(route)) {
-        log.error('Flow gallery: request failed; details suppressed.', { sourceIP: tools.getIPFromRequest(req) });
-    } else if (route === '/api/icon-ratings') {
-        log.error('Icon ratings: request failed; details suppressed.', { sourceIP: tools.getIPFromRequest(req) });
-    } else if (route === '/api/telegram/webhook') {
-        // Parser errors may contain the incoming body, including one-time linking codes.
-        log.error('TelegramWebhook: request failed; details suppressed.', { sourceIP: tools.getIPFromRequest(req) });
-    } else {
-        log.error('Request failed: {error}', { error, sourceIP: tools.getIPFromRequest(req) });
-    }
-    if (res.headersSent) {
-        return next(error);
-    }
     const messages = {
         400: 'Not valid body',
         413: 'Not valid body',
@@ -72,6 +59,10 @@ app.use((error, req, res, next) => {
         504: 'Upstream service timed out',
     };
     const status = Object.hasOwn(messages, error.status) ? error.status : 500;
+    logRequestError(error, req, status);
+    if (res.headersSent) {
+        return next(error);
+    }
     res.status(status).send(messages[status] || 'Internal server error');
 });
 

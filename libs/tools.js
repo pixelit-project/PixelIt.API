@@ -34,7 +34,7 @@ function getRateLimitKey(req) {
 }
 
 function getRawURLFromRequest(req) {
-    return `${req.protocol}://${req.get('host')}${req.originalUrl}`
+    return `${req.protocol}://${req.get('host')}${req.originalUrl.split('?', 1)[0]}`
 }
 
 
