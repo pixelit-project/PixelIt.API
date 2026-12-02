@@ -256,6 +256,8 @@ See [Telemetry statistics](docs/statistics.md) for the compact version view.
 
 ### Unreleased
 
+### 2.6.9 (2026-12-02)
+
 - (o0shojo0o) Add a compact statistics view that includes the latest firmware release when devices report it.
 
 ### 2.6.8 (2026-11-30)
