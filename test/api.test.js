@@ -255,6 +255,8 @@ test('version statistics show published prereleases separately', async () => {
     const previousStatistics = statistics;
     const previousReleases = releases;
     releases = [
+        { version: '3.2.0', prerelease: false },
+        { version: '3.2.0-rc.10', prerelease: true },
         { version: '3.2.0-rc.2', prerelease: true },
         { version: '3.1.0', prerelease: false },
     ];
@@ -262,6 +264,8 @@ test('version statistics show published prereleases separately', async () => {
         ...statistics,
         versionStats: [
             { version: '3.2.0-rc.2', count: 12 },
+            { version: '3.2.0-rc.10', count: 10 },
+            { version: '3.2.0', count: 1 },
             { version: '3.1.0', count: 8 },
             { version: 'dev', count: 3 },
         ],
@@ -270,6 +274,8 @@ test('version statistics show published prereleases separately', async () => {
         const response = await request('/api/Statistics');
         assert.equal(response.status, 200);
         assert.deepEqual(JSON.parse(response.text).versionStats, [
+            { version: '3.2.0', count: 1 },
+            { version: '3.2.0-rc.10', count: 10 },
             { version: '3.2.0-rc.2', count: 12 },
             { version: '3.1.0', count: 8 },
             { version: 'Unrecognized version', count: 3 },
@@ -284,7 +290,7 @@ test('compact version statistics keep the latest release visible and preserve th
     const previousStatistics = statistics;
     const previousReleases = releases;
     const published = Array.from({ length: 10 }, (_, index) => ({
-        version: `3.2.${9 - index}`, count: index + 1,
+        version: `3.2.${10 - index}`, count: index + 1,
     }));
     releases = published.map(({ version }) => ({ version }));
     statistics = {
@@ -295,8 +301,8 @@ test('compact version statistics keep the latest release visible and preserve th
         const compact = await request('/api/Statistics');
         assert.equal(compact.status, 200);
         assert.deepEqual(JSON.parse(compact.text).versionStats, [
-            ...published.slice(2).reverse(),
             published[0],
+            ...published.slice(2),
             { version: 'Other versions', count: 2 },
             { version: 'Unrecognized version', count: 25 },
         ]);
@@ -308,7 +314,7 @@ test('compact version statistics keep the latest release visible and preserve th
         releases.unshift({ version: '3.3.0-rc.1', prerelease: true });
         const zeroDevices = await request('/api/Statistics?versionView=compact');
         assert.deepEqual(JSON.parse(zeroDevices.text).versionStats, [
-            ...published.slice(2).reverse(),
+            ...published.slice(2),
             { version: 'Other versions', count: 3 },
             { version: 'Unrecognized version', count: 25 },
         ]);
@@ -316,7 +322,7 @@ test('compact version statistics keep the latest release visible and preserve th
         releases = [releases.at(-1), ...releases.slice(1, -1)];
         const alreadyRanked = await request('/api/Statistics?versionView=compact');
         assert.deepEqual(JSON.parse(alreadyRanked.text).versionStats, [
-            ...published.slice(2).reverse(),
+            ...published.slice(2),
             { version: 'Other versions', count: 3 },
             { version: 'Unrecognized version', count: 25 },
         ]);

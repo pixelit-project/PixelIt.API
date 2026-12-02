@@ -1,3 +1,4 @@
+const semver = require('semver');
 const log = require('../libs/logger');
 const tools = require('../libs/tools');
 const asyncRoute = require('../libs/asyncRoute');
@@ -146,6 +147,7 @@ function compactVersionStats(versionStats, latestVersion) {
         const [latest] = remainingVersions.splice(latestIndex, 1);
         visibleVersions.push(latest);
     }
+    visibleVersions.sort(compareFirmwareVersions);
     const otherCount = remainingVersions.reduce((total, entry) => total + entry.count, 0);
     if (otherCount > 0) {
         visibleVersions.push({ version: 'Other versions', count: otherCount });
@@ -155,6 +157,18 @@ function compactVersionStats(versionStats, latestVersion) {
         visibleVersions.push(unrecognized);
     }
     return visibleVersions;
+}
+
+function compareFirmwareVersions(a, b) {
+    const first = semver.parse(a.version);
+    const second = semver.parse(b.version);
+    if (first && second) {
+        return second.compare(first);
+    }
+    if (first || second) {
+        return first ? -1 : 1;
+    }
+    return b.version.localeCompare(a.version, 'en', { numeric: true });
 }
 
 module.exports = registerStatisticsRoutes;
