@@ -34,7 +34,7 @@
     "node-cache": "^5.1.2",
     "nunjucks": "3.2.4",
     "prismjs": "1.30.0",
-    "semver": "7.5.4",
+    "semver": "7.8.6",
     "seq-logging": "^3.2.0"
   },
   "devDependencies": {
