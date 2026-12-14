@@ -268,6 +268,8 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 
 ### Unreleased
 
+### 2.6.13 (2026-12-14)
+
 - (o0shojo0o) Prepare release package versions in GitHub Actions and verify them against the tag before building.
 
 ### 2.6.11 (2026-12-02)
