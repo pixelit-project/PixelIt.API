@@ -229,27 +229,28 @@ one vote per icon and PixelIt device UUID.
 
 ## Releases
 
-On a clean checkout of the current default branch, prepare the release with
-Node.js, npm and Python 3 installed. For example, on `main` run:
+Push an unprefixed SemVer tag on the current default-branch tip to start a
+release. For example:
 
 ```sh
-bash .github/prepare_tag_release.sh 2.6.12
-git push --atomic origin main refs/tags/2.6.12
+git tag 2.6.13
+git push origin refs/tags/2.6.13
 ```
 
-The script updates both package files, prepares the changelog, commits the
-changes and creates a local tag on that commit. Use an unprefixed SemVer version
-such as `2.6.12` or `2.6.12-beta.1`. Stable releases move the **Unreleased** notes
-into a dated section. Prereleases use the same notes and keep them under
-**Unreleased**.
+The workflow updates both package files, prepares the changelog and commits the
+changes. It advances the default branch and moves the unpublished tag to that
+commit in one atomic push. Stable releases move the **Unreleased** notes into
+a dated section. Prereleases such as `2.6.13-beta.1` use the same notes and keep
+them under **Unreleased**.
 
 The workflow checks that the tagged commit is on the default branch and that
-the package versions match the tag. It runs tests and smoke-tests the production
-container before publishing the versioned GHCR image and GitHub release. Stable
-tags also update `latest`. If publication fails before GitHub creates the release,
-dispatch the workflow on the default branch with the existing prepared tag.
+the package versions match the tag. It runs tests and smoke-tests the
+production container before publishing the versioned GHCR image and GitHub
+release. Stable tags also update `latest`. To retry publication of an existing
+prepared release, dispatch the workflow on the default branch with that tag.
 
-The Actions token needs permission to publish a GitHub release. For GHCR, the workflow uses the existing
+The Actions token needs permission to push the release commit and tag and to
+publish a GitHub release. For GHCR, the workflow uses the existing
 `ACCESS_TOKEN` secret if configured. It must have `write:packages` and write
 access to the package. Without the secret, the workflow uses the Actions token.
 For an existing GHCR package, grant this repository **Write** under **Manage
@@ -267,7 +268,7 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 
 ### Unreleased
 
-- (o0shojo0o) Update package versions when preparing a release and verify them against the tag before building.
+- (o0shojo0o) Prepare release package versions in GitHub Actions and verify them against the tag before building.
 
 ### 2.6.11 (2026-12-02)
 
