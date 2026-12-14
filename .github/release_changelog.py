@@ -1,6 +1,7 @@
 """Finalize the PixelIt.API changelog and extract curated GitHub release notes."""
 
 import argparse
+import json
 from datetime import date
 from pathlib import Path
 import re
@@ -55,14 +56,33 @@ def prepare(text, tag, released_on):
             + ')\n\n' + body + '\n\n' + text[end:])
 
 
+def verify_package_versions(version):
+    package = json.loads(Path('package.json').read_text(encoding='utf-8'))
+    lockfile = json.loads(Path('package-lock.json').read_text(encoding='utf-8'))
+    versions = {
+        'package.json version': package.get('version'),
+        'package-lock.json version': lockfile.get('version'),
+        'package-lock.json root package version': lockfile.get('packages', {}).get('', {}).get('version'),
+    }
+    mismatches = [f'{field} is {actual!r}' for field, actual in versions.items() if actual != version]
+    if mismatches:
+        raise ValueError(f'Expected package version {version!r}: ' + ', '.join(mismatches))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('prepare', 'notes', 'prerelease'))
+    parser.add_argument('command', choices=('prepare', 'notes', 'prerelease', 'verify-versions'))
     parser.add_argument('tag')
     parser.add_argument('--date', default=date.today().isoformat())
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    _, prerelease = release_version(args.tag)
+    version, prerelease = release_version(args.tag)
+    if args.command == 'verify-versions':
+        try:
+            verify_package_versions(version)
+        except ValueError as error:
+            parser.error(str(error))
+        return
     if args.command == 'prerelease':
         print(str(prerelease).lower())
         return

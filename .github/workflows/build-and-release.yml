@@ -18,11 +18,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare-release:
+  validate-release:
     if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     outputs:
@@ -48,38 +46,34 @@ jobs:
             cat "$RUNNER_TEMP/release-error" >&2
             exit 1
           fi
-      - name: Prepare release changelog
+      - name: Validate tagged release
         id: prepare
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          printf 'tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
-            commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
-            git merge-base --is-ancestor "$commit" "refs/remotes/origin/$DEFAULT_BRANCH"
-            git checkout --detach "$commit"
-            python3 .github/release_changelog.py notes "$RELEASE_TAG" --output "$RUNNER_TEMP/release-notes.md"
-            prerelease=$(python3 .github/release_changelog.py prerelease "$RELEASE_TAG")
-            printf 'commit=%s\nprerelease=%s\n' "$commit" "$prerelease" >> "$GITHUB_OUTPUT"
-          else
-            bash .github/prepare_tag_release.sh
-          fi
+          commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          git merge-base --is-ancestor "$commit" "refs/remotes/origin/$DEFAULT_BRANCH"
+          git checkout --detach "$commit"
+          python3 .github/release_changelog.py verify-versions "$RELEASE_TAG"
+          python3 .github/release_changelog.py notes "$RELEASE_TAG" --output "$RUNNER_TEMP/release-notes.md"
+          prerelease=$(python3 .github/release_changelog.py prerelease "$RELEASE_TAG")
+          printf 'tag=%s\ncommit=%s\nprerelease=%s\n' "$RELEASE_TAG" "$commit" "$prerelease" >> "$GITHUB_OUTPUT"
 
   release-api:
-    needs: prepare-release
+    needs: validate-release
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
     env:
-      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
-      SOURCE_COMMIT: ${{ needs.prepare-release.outputs.commit }}
-      PRERELEASE: ${{ needs.prepare-release.outputs.prerelease }}
+      RELEASE_TAG: ${{ needs.validate-release.outputs.tag }}
+      SOURCE_COMMIT: ${{ needs.validate-release.outputs.commit }}
+      PRERELEASE: ${{ needs.validate-release.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          ref: ${{ needs.prepare-release.outputs.commit }}
+          ref: ${{ needs.validate-release.outputs.commit }}
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
