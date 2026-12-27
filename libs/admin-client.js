@@ -580,16 +580,22 @@ function renderDownloadCounts(containerId, rows) {
     }));
 }
 
-async function loadIconDownloads() {
+async function loadDownloads(flows = false) {
+    getElement('icon-download-heading').textContent = flows ? 'Flow downloads' : 'Icon downloads';
+    getElement('download-description').textContent = flows
+        ? 'Successful complete flow exports since tracking began · UTC'
+        : 'Successful API downloads by icon ID · UTC';
+    getElement('download-top-heading').textContent = flows ? 'Top 20 flows' : 'Top 20 icons';
+    getElement('icon-download-days').setAttribute('aria-label', flows ? 'Flow download period' : 'Icon download period');
     const request = ++iconDownloadRequest;
     const days = getElement('icon-download-days').value;
     const message = getElement('icon-download-message');
     const results = getElement('icon-download-results');
-    message.textContent = 'Loading icon downloads…';
+    message.textContent = flows ? 'Loading flow downloads…' : 'Loading icon downloads…';
     message.hidden = false;
     results.hidden = true;
     try {
-        const data = await requestAdmin('statistics/icons?days=' + days);
+        const data = await requestAdmin((flows ? 'statistics/flows?days=' : 'statistics/icons?days=') + days);
         if (request !== iconDownloadRequest) {
             return;
         }
@@ -603,8 +609,8 @@ async function loadIconDownloads() {
         getElement('icon-download-peak-date').textContent = peak.count ? peak.label : '';
         renderDailyTrend('icon-download', daily, 'download');
         renderDownloadCounts('icon-download-daily', daily);
-        renderDownloadCounts('icon-download-top', data.top.map(({ iconId, name, count }, index) => ({
-            label: (index + 1) + '. ' + (name ? name + ' · #' + iconId : '#' + iconId),
+        renderDownloadCounts('icon-download-top', data.top.map(({ iconId, flowId, name, count }, index) => ({
+            label: (index + 1) + '. ' + (name ? name + ' · #' : '#') + (flowId ?? iconId),
             count,
         })));
         results.hidden = false;
@@ -618,17 +624,21 @@ async function loadIconDownloads() {
 
 let iconRatingRequest = 0;
 
-async function loadIconRatingStatistics() {
+async function loadRatings(flows = false) {
+    getElement('icon-rating-heading').textContent = flows ? 'Flow ratings' : 'Icon ratings';
+    getElement('rating-description').textContent = flows
+        ? 'Current votes across all flows, including hidden flows.'
+        : 'Current votes across all icons, including hidden icons.';
     const request = ++iconRatingRequest;
     const generation = sessionGeneration;
     const message = getElement('icon-rating-message');
     const results = getElement('icon-rating-results');
-    message.textContent = 'Loading icon ratings…';
+    message.textContent = flows ? 'Loading flow ratings…' : 'Loading icon ratings…';
     message.hidden = false;
     results.hidden = true;
     try {
         const days = getElement('icon-rating-days').value;
-        const data = await requestAdmin('statistics/icon-ratings?days=' + days);
+        const data = await requestAdmin((flows ? 'statistics/flow-ratings?days=' : 'statistics/icon-ratings?days=') + days);
         if (request !== iconRatingRequest || generation !== sessionGeneration) {
             return;
         }
@@ -647,8 +657,9 @@ async function loadIconRatingStatistics() {
             count,
         })), data.total, 'votes');
         for (const ranking of ['mostRated', 'bestRated', 'worstRated']) {
-            const rows = data[ranking].map(({ iconId, name, average, count }) => {
-                const row = createElement('li', '', name ? name + ' · #' + iconId : '#' + iconId);
+            const rows = data[ranking].map(({ iconId, flowId, name, average, count }) => {
+                const itemId = flowId ?? iconId;
+                const row = createElement('li', '', name ? name + ' · #' + itemId : '#' + itemId);
                 row.append(createElement('small', '', ratingFormat.format(average) + ' / 5 · ' +
                     countFormat.format(count) + (count === 1 ? ' vote' : ' votes')));
                 return row;
@@ -666,19 +677,25 @@ async function loadIconRatingStatistics() {
 
 const statisticsTabs = [
     { id: 'devices', load: loadStatistics },
-    { id: 'downloads', load: loadIconDownloads },
-    { id: 'ratings', load: loadIconRatingStatistics },
+    { id: 'downloads', load: loadDownloads },
+    { id: 'ratings', load: loadRatings },
+    { id: 'flow-downloads', load: () => loadDownloads(true) },
+    { id: 'flow-ratings', load: () => loadRatings(true) },
 ];
 let activeStatisticsTab = statisticsTabs[0];
 
 function selectStatisticsTab(selected, focus = false) {
     activeStatisticsTab = selected;
+    const selectedButton = getElement('statistics-' + selected.id + '-tab');
+    const selectedPanel = selectedButton.getAttribute('aria-controls');
+    getElement(selectedPanel).setAttribute('aria-labelledby', selectedButton.id);
     for (const tab of statisticsTabs) {
         const button = getElement('statistics-' + tab.id + '-tab');
         const active = tab === selected;
         button.setAttribute('aria-selected', String(active));
         button.tabIndex = active ? 0 : -1;
-        getElement('statistics-' + tab.id).hidden = !active;
+        const panel = button.getAttribute('aria-controls');
+        getElement(panel).hidden = panel !== selectedPanel;
         if (active && focus) {
             button.focus();
         }
@@ -864,9 +881,8 @@ function showView(view) {
     getElement('flows-tab').setAttribute('aria-pressed', String(view === 'flows'));
     getElement('moderation-view').hidden = view !== 'reports';
     getElement('moderators-view').hidden = view !== 'moderators';
-    getElement('audit-view').hidden = !['moderation-audit', 'flow-audit', 'admin-audit'].includes(view);
+    getElement('audit-view').hidden = !['moderation-audit', 'admin-audit'].includes(view);
     getElement('moderation-audit-tab').setAttribute('aria-pressed', String(view === 'moderation-audit'));
-    getElement('flow-audit-tab').setAttribute('aria-pressed', String(view === 'flow-audit'));
     getElement('admin-audit-tab').setAttribute('aria-pressed', String(view === 'admin-audit'));
     getElement('notifications-view').hidden = view !== 'notifications';
     getElement('backup-view').hidden = view !== 'backup';
@@ -881,10 +897,9 @@ function showView(view) {
         backup: ['Backup & Restore', 'Export or restore the API database.'],
         flows: ['Flow moderation', 'Review submissions and reports.'],
         reports: ['Icon reports', 'Review reports and manage icons.'],
-        statistics: ['Statistics', 'An overview of device activity and distributions.'],
+        statistics: ['Statistics', 'Device activity, gallery downloads and ratings.'],
         moderators: ['Moderators', 'Add moderators and manage access.'],
-        'moderation-audit': ['Moderation log', 'See who reviewed each report.'],
-        'flow-audit': ['Flow log', 'See who reviewed each flow.'],
+        'moderation-audit': ['Moderation log', 'Review icon and flow decisions in one timeline.'],
         'admin-audit': ['Admin log', 'Track administrative and security activity.'],
         notifications: ['Notifications', 'Your personal Telegram settings.'],
     };
@@ -900,7 +915,6 @@ getElement('refresh').onclick = function refreshCurrentView() {
     const loaders = {
         'moderation-audit': loadAudit,
         'admin-audit': loadAudit,
-        'flow-audit': loadAudit,
         notifications: loadTelegramStatus,
         moderators: loadModerators,
         statistics: () => activeStatisticsTab.load(),
@@ -939,8 +953,8 @@ for (const [index, tab] of statisticsTabs.entries()) {
         }
     };
 }
-getElement('icon-rating-days').onchange = loadIconRatingStatistics;
-getElement('icon-download-days').onchange = loadIconDownloads;
+getElement('icon-rating-days').onchange = () => activeStatisticsTab.load();
+getElement('icon-download-days').onchange = () => activeStatisticsTab.load();
 getElement('more').onclick = () => loadReports(false);
 getElement('search').oninput = renderReports;
 getElement('sort').onchange = renderReports;
@@ -1007,26 +1021,36 @@ getElement('moderator-form').onsubmit = async (event) => {
 
 let auditCursor;
 let auditKind;
+let auditScope = 'all';
 let auditRequestGeneration = 0;
 
 async function loadAudit(reset = true) {
     const kind = currentView.split('-')[0];
     const generation = ++auditRequestGeneration;
     const cursor = !reset && auditKind === kind ? auditCursor : null;
-    getElement('audit-heading').textContent = kind === 'admin' ? 'Admin log' : kind === 'flow' ? 'Flow log' : 'Moderation log';
-    getElement('audit-description').textContent = kind === 'admin'
+    const admin = kind === 'admin';
+    getElement('audit-heading').textContent = admin ? 'Admin log' : 'Moderation log';
+    getElement('audit-filters').hidden = admin;
+    getElement('audit-description').textContent = admin
         ? 'Account access, security, backups and Telegram activity. Up to 50 entries per page.'
-        : kind === 'flow' ? 'Flow review decisions. Up to 50 entries per page.'
-            : 'Icon visibility changes and rejected reports. Up to 50 entries per page.';
+        : 'Newest decisions first. Up to 50 entries per page.';
     getElement('audit-list').replaceChildren(createElement('p', '', 'Loading audit log…'));
     getElement('audit-more').hidden = true;
     try {
-        const entries = await requestAdmin('audit/' + kind + (cursor ? '?before=' + cursor : ''));
+        const query = new URLSearchParams();
+        if (!admin) {
+            query.set('scope', auditScope);
+        }
+        if (cursor) {
+            query.set('before', cursor);
+        }
+        const data = await requestAdmin('audit/' + kind + (query.size ? '?' + query : ''));
+        const entries = admin ? data : data.entries;
         if (generation !== auditRequestGeneration || currentView !== kind + '-audit') {
             return;
         }
         auditKind = kind;
-        auditCursor = entries.at(-1)?.id;
+        auditCursor = admin ? entries.at(-1)?.id : data.next;
         const labels = {
             approve: 'Icon hidden',
             unblock: 'Icon unblocked',
@@ -1040,21 +1064,32 @@ async function loadAudit(reset = true) {
             telegram_connected: 'Telegram connected',
             telegram_disconnected: 'Telegram disconnected',
             admin_action: 'Administrative action',
+            reject: 'Report rejected',
+            block: 'Icon blocked',
+            restore: admin ? 'Database restore' : 'Icon restored',
+        };
+        const flowLabels = {
             publish: 'Flow published',
-            reject: kind === 'flow' ? 'Flow rejected' : 'Report rejected',
-            block: kind === 'flow' ? 'Flow blocked' : 'Icon blocked',
+            reject: 'Flow rejected',
+            block: 'Flow hidden',
             dismiss: 'Flow report dismissed',
-            restore: kind === 'flow' ? 'Flow restored' : kind === 'admin' ? 'Database restore' : 'Icon restored',
+            restore: 'Flow restored',
         };
         const rows = entries.map((entry) => {
             const row = createElement('article', 'audit-entry');
             const actor = entry.actor_login ? '@' + entry.actor_login : entry.actor;
-            const target = kind === 'admin'
-                ? entry.target_login ? '@' + entry.target_login : entry.target_id ? 'GitHub-ID ' + entry.target_id : ''
-                : kind === 'flow' ? 'Flow #' + entry.flow_id
+            const flow = entry.type === 'flow';
+            const actions = flow ? flowLabels : labels;
+            let target;
+            if (admin) {
+                target = entry.target_login ? '@' + entry.target_login : entry.target_id ? 'GitHub-ID ' + entry.target_id : '';
+            } else {
+                row.append(createElement('span', 'audit-type', flow ? 'Flow' : 'Icon'));
+                target = flow ? 'Flow #' + entry.flow_id
                     : 'Report #' + entry.report_id + (entry.icon_id ? ' · Icon #' + entry.icon_id : '');
+            }
             row.append(
-                createElement('h3', '', labels[entry.action || entry.decision] || entry.action || entry.decision),
+                createElement('h3', '', actions[entry.action] || entry.action),
                 createElement('p', '', [actor, target, entry.operation, entry.outcome].filter(Boolean).join(' · ')),
                 createElement('small', '', formatDate(entry.created_at) + ' · Event #' + entry.id)
             );
@@ -1064,7 +1099,7 @@ async function loadAudit(reset = true) {
         if (!entries.length) {
             getElement('audit-list').append(createElement('p', '', 'No more recorded actions.'));
         }
-        getElement('audit-more').hidden = entries.length < 50;
+        getElement('audit-more').hidden = admin ? entries.length < 50 : !auditCursor;
         showMessage('');
     } catch (error) {
         if (generation === auditRequestGeneration && currentView === kind + '-audit') {
@@ -1075,7 +1110,20 @@ async function loadAudit(reset = true) {
 
 getElement('audit-logout').onclick = logout;
 getElement('audit-more').onclick = () => loadAudit(false);
-for (const kind of ['moderation', 'flow', 'admin']) {
+const auditFilters = document.querySelectorAll('[data-audit-scope]');
+for (const filter of auditFilters) {
+    filter.onclick = () => {
+        if (auditScope === filter.dataset.auditScope) {
+            return;
+        }
+        auditScope = filter.dataset.auditScope;
+        for (const button of auditFilters) {
+            button.setAttribute('aria-pressed', String(button === filter));
+        }
+        loadAudit();
+    };
+}
+for (const kind of ['moderation', 'admin']) {
     getElement(kind + '-audit-tab').onclick = () => {
         showView(kind + '-audit');
         loadAudit();

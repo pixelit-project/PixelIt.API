@@ -8,7 +8,7 @@ require.cache[loggerPath] = { loaded: true, exports: { info() {}, warn() {}, err
 process.env.ADMIN_PASSWORD = 'admin-statistics-password';
 process.env.ADMIN_ORIGIN = 'https://admin.example.test';
 process.env.TELEMETRY_USER_CHECK = 'true';
-process.env.API_ADMIN_READ_LIMIT_MAX = '3';
+process.env.API_ADMIN_READ_LIMIT_MAX = '6';
 const app = express();
 app.use(express.json());
 let loads = 0;
@@ -17,12 +17,18 @@ require('../routes/moderation')(
     {},
     {
         async getOrSet(key, load, lifetime) {
-            assert.ok(['AdminStatistics', 'AdminIconDownloads_7', 'AdminIconRatings_7'].includes(key));
+            assert.ok(['AdminStatistics', 'AdminIconDownloads_7', 'AdminIconRatings_7', 'AdminFlowDownloads_7', 'AdminFlowRatings_30'].includes(key));
             assert.equal(lifetime, 60);
             return load();
         },
     },
     {
+        async getFlowDownloads(days) {
+            return { days, top: [{ flowId: 7 }] };
+        },
+        async getAdminFlowRatings(days) {
+            return { days, total: 4 };
+        },
         async getIconDownloads(days) {
             assert.equal(days, 7);
             return { days, through: '2026-11-22', daily: [], top: [] };
@@ -57,6 +63,8 @@ test('admin statistics require a session, use bounded caching and the shared adm
     assert.equal((await request('/api/admin/statistics')).status, 401);
     assert.equal((await request('/api/admin/statistics/icons')).status, 401);
     assert.equal((await request('/api/admin/statistics/icon-ratings')).status, 401);
+    assert.equal((await request('/api/admin/statistics/flows')).status, 401);
+    assert.equal((await request('/api/admin/statistics/flow-ratings')).status, 401);
     assert.equal(loads, 0);
     const login = await request('/api/admin/login', { password: process.env.ADMIN_PASSWORD });
     assert.equal(login.status, 204);
@@ -72,6 +80,11 @@ test('admin statistics require a session, use bounded caching and the shared adm
     assert.deepEqual(await ratings.json(), {
         total: 0, average: null, stars: [], mostRated: [], bestRated: [], worstRated: [],
     });
+    const flowDownloads = await request('/api/admin/statistics/flows?days=7', undefined, cookie);
+    assert.deepEqual(await flowDownloads.json(), { days: 7, top: [{ flowId: 7 }] });
+    const flowRatings = await request('/api/admin/statistics/flow-ratings', undefined, cookie);
+    assert.deepEqual(await flowRatings.json(), { days: 30, total: 4 });
+    assert.equal((await request('/api/admin/statistics/flows?days=365', undefined, cookie)).status, 400);
     assert.equal((await request('/api/admin/statistics/icon-ratings', undefined, cookie)).status, 429);
     assert.equal(loads, 1);
 });

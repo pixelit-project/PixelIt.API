@@ -110,6 +110,29 @@ test('empty icon rating statistics return no average or rankings', async () => {
     assert.deepEqual(stats.worstRated, []);
 });
 
+test('flow rankings use flow IDs and separate UTC counters without exposing voter data', async () => {
+    queries = [];
+    results = [
+        [{ day: '2026-12-01', count: '2' }],
+        [{ flowId: 4, name: 'Time', count: '2' }],
+        [{ day: '2026-12-01', count: '3' }],
+        [{ stars: 4, count: '1' }],
+        [{ flowId: 4, name: 'Time', average: '4', count: '1', mostRank: 1, bestRank: 1, worstRank: 1 }],
+    ];
+    const downloads = await repo.getFlowDownloads(7);
+    assert.deepEqual(downloads.top, [{ flowId: 4, name: 'Time', count: 2 }]);
+    const ratings = await repo.getAdminFlowRatings(30);
+    assert.equal(ratings.daily[0].count, 3);
+    assert.equal(ratings.bestRated[0].flowId, 4);
+    assert.equal(ratings.total, 1);
+    assert.match(queries[0].sql, /pixel_it_flow_downloads/);
+    assert.match(queries[2].sql, /pixel_it_flow_rating_submissions/);
+    assert.match(queries[4].sql, /pixel_it_flow_ratings/);
+    for (const { sql } of queries) {
+        assert.doesNotMatch(sql, /voter_uuid|recipe|pixel_it_icon/);
+    }
+});
+
 test('database failures are propagated instead of showing false zeros', async () => {
     failure = new Error('database unavailable');
     await assert.rejects(repo.getAdminStatistics(), (error) => error === failure);

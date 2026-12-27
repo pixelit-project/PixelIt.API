@@ -36,7 +36,10 @@ const tables = [
     'pixel_it_flow_reports',
     'pixel_it_flow_audit',
     'pixel_it_admin_activity',
+    'pixel_it_flow_downloads',
+    'pixel_it_flow_rating_submissions',
 ];
+const activityIndex = tables.indexOf('pixel_it_admin_activity');
 const auditTables = new Set([
     'pixel_it_moderation_audit', 'pixel_it_admin_audit', 'pixel_it_flow_audit', 'pixel_it_admin_activity',
 ]);
@@ -241,14 +244,14 @@ async function* readRows(path, compressed, schema) {
         const expected = schema.map(({ name, columns }) => ({ name, columns: describeColumns(columns) }));
         // Pre-flow backups may also omit one or both of the trailing icon counters.
         const tableCount = manifest?.tables?.length;
-        const activity = expected.at(-1);
-        const oldActivity = tableCount === expected.length && activity.columns.at(-1)?.[0] === 'event_key'
+        const activity = expected[activityIndex];
+        const oldActivity = tableCount === activityIndex + 1 && activity.columns.at(-1)?.[0] === 'event_key'
             && manifest.tables[tableCount - 1]?.columns?.length === activity.columns.length - 1;
         if (oldActivity) {
             activity.columns.pop();
         }
         if (manifest?.format !== format || !Array.isArray(manifest.tables)
-            || ![11, 12, 13, 17, expected.length].includes(tableCount)
+            || ![11, 12, 13, 17, activityIndex + 1, expected.length].includes(tableCount)
             || JSON.stringify(manifest.tables) !== JSON.stringify(expected.slice(0, tableCount))) {
             throw backupError('INVALID_BACKUP');
         }
@@ -368,7 +371,7 @@ async function restoreBackup(path, actor) {
             await connection.query(`DELETE FROM ${mysql.escapeId(name)}`);
         }
         await applyRows(connection, schema, readRows(path, compressed, schema));
-        if (tableCount === schema.length) {
+        if (tableCount > activityIndex) {
             await connection.query(`
                 UPDATE pixel_it_admin_activity SET event_key = UUID()
                 WHERE event_key IS NULL

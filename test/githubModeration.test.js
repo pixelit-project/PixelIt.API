@@ -14,6 +14,7 @@ const app = express();
 app.use(express.json());
 require('../routes/moderation')(app, {
     rememberIdentity: async () => {},
+    listModerationHistory: async (scope, cursor) => ({ entries: [{ scope, cursor }], next: null }),
     listModerationAudit: async () => [{ id: 9, action: 'approve', actor: 'github:2' }],
     listAdminAudit: async () => [{ id: 8, action: 'moderator_added' }],
     isModerator: async (id) => members.has(id),
@@ -134,6 +135,14 @@ test('GitHub state binding, role enforcement, membership revocation and attribut
     const moderationAudit = await request('/api/admin/audit/moderation', undefined, moderatorCookie);
     assert.equal(moderationAudit.status, 200);
     assert.equal((await moderationAudit.json())[0].actor, 'github:2');
+    const history = '/api/admin/audit/moderation?scope=';
+    const historyPage = await request(history + 'all&before=1700000000.flow.23', undefined, moderatorCookie);
+    assert.deepEqual(await historyPage.json(), {
+        entries: [{ scope: 'all', cursor: { seconds: 1700000000, type: 'flow', id: '23' } }], next: null,
+    });
+    for (const invalid of ['admin', 'flows&before=123.icon.3', 'all&before=bad', 'icons&before=1.icon.0']) {
+        assert.equal((await request(history + invalid, undefined, moderatorCookie)).status, 400);
+    }
     assert.equal((await request('/api/admin/moderators', { githubId: '3', enabled: true }, moderatorCookie)).status, 403);
     assert.equal((await request('/api/admin/reports/1/approve', {}, moderatorCookie)).status, 204);
     assert.equal(actor, 'github:2');

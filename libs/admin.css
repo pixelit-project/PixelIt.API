@@ -906,6 +906,18 @@ input::placeholder {
     border-radius: 8px;
 }
 
+#audit-filters {
+    margin-bottom: 16px;
+}
+.audit-type {
+    float: right;
+    color: var(--accent);
+    background: var(--blue-surface);
+    border: 1px solid var(--blue-line);
+    border-radius: 6px;
+    padding: 3px 9px;
+    font-size: 12px;
+}
 .audit-entry {
     padding: 20px;
     background: var(--surface);

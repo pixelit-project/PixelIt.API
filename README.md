@@ -204,7 +204,7 @@ regression tests and dependency audit before building and smoke-testing Docker.
 
 The API includes a dark-mode admin page at `/admin/` for reviewing icon reports,
 hiding or restoring icons, and viewing statistics in separate tabs for devices,
-icon downloads and icon ratings. See [icon rating statistics](docs/moderation.md#icon-rating-statistics)
+icon and flow downloads, and icon and flow ratings. See [icon rating statistics](docs/moderation.md#icon-rating-statistics)
 for the daily submission chart and rankings.
 
 The API creates the moderation tables automatically before accepting requests.
@@ -265,6 +265,9 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 ## Changelog
 
 ### Unreleased
+
+- (o0shojo0o) Combine icon and flow decisions in the Moderation log with All, Icons and Flows filters.
+- (o0shojo0o) Add Flow downloads and Flow ratings tabs with daily totals and rankings for the admin dashboard.
 
 ### 2.7.0 (2026-12-27)
 

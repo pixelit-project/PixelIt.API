@@ -16,7 +16,7 @@ const tableNames = [
     'pixel_it_moderators', 'pixel_it_telegram', 'pixel_it_icon_ratings', 'pixel_it_icon_downloads',
     'pixel_it_icon_rating_submissions',
     'pixel_it_flows', 'pixel_it_flow_ratings', 'pixel_it_flow_reports', 'pixel_it_flow_audit',
-    'pixel_it_admin_activity',
+    'pixel_it_admin_activity', 'pixel_it_flow_downloads', 'pixel_it_flow_rating_submissions',
 ];
 const schema = tableNames.flatMap((tableName) => [{
     tableName, columnName: 'id', dataType: 'bigint', columnType: 'bigint unsigned', nullable: 'NO', engine: 'InnoDB',
@@ -103,7 +103,7 @@ test('restore accepts backups created before either daily counter was added', as
     const [manifest, ...records] = gunzipSync(await readFile(file)).toString().trimEnd().split('\n');
     for (const omitted of [1, 2]) {
         const oldManifest = JSON.parse(manifest);
-        oldManifest.tables.splice(-5 - omitted);
+        oldManifest.tables.splice(13 - omitted);
         await writeFile(file, gzipSync([JSON.stringify(oldManifest), ...records].join('\n') + '\n'));
         calls = [];
         await restoreBackup(file);
@@ -160,7 +160,7 @@ test('restore accepts a legacy JSON backup from a compatible schema', async (t) 
         table.rows = [];
     }
     manifest.format = 'pixelit-api-backup-v1';
-    manifest.tables.splice(-5);
+    manifest.tables.splice(13);
     manifest.tables[record[0]].rows.push(record[1]);
     await writeFile(file, JSON.stringify(manifest));
     calls = [];

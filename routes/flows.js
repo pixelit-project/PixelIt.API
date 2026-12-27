@@ -98,6 +98,18 @@ function registerFlowRoutes(app) {
         const id = Number(req.params.id);
         const recipe = validId(id) ? await repo.completeExport(id) : null;
         if (!recipe) return res.status(404).json({ error: 'Flow export unavailable.' });
+        if (req.method === 'GET') {
+            res.once('finish', async function countExport() {
+                if (res.statusCode !== 200) {
+                    return;
+                }
+                try {
+                    await repo.recordFlowDownload(id);
+                } catch {
+                    log.error('Flow export counter failed for flow {flowId}.', { flowId: id });
+                }
+            });
+        }
         res.set('Cache-Control', 'no-store').json(recipe);
     }));
 

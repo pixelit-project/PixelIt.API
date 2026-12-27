@@ -246,6 +246,57 @@ async function listModerationAudit(before) {
     return rows;
 }
 
+async function listModerationHistory(scope, cursor) {
+    const sources = [];
+    const parameters = [];
+    // The two tables have independent IDs. For equal seconds, icons precede flows.
+    function beforeEvent(type) {
+        if (!cursor) {
+            return '';
+        }
+        parameters.push(cursor.seconds);
+        if (type !== cursor.type) {
+            return type === 'flow' ? 'WHERE a.created_at <= FROM_UNIXTIME(?)'
+                : 'WHERE a.created_at < FROM_UNIXTIME(?)';
+        }
+        parameters.push(cursor.seconds, cursor.id);
+        return `WHERE a.created_at < FROM_UNIXTIME(?)
+               OR (a.created_at = FROM_UNIXTIME(?) AND a.id < CAST(? AS UNSIGNED))`;
+    }
+
+    if (scope !== 'flows') {
+        sources.push(`
+            SELECT 'icon' AS type, a.id, a.created_at, a.actor, a.action, a.report_id, NULL AS flow_id
+            FROM pixel_it_moderation_audit a
+            ${beforeEvent('icon')}
+            ORDER BY a.created_at DESC, a.id DESC
+            LIMIT 51
+        `);
+    }
+    if (scope !== 'icons') {
+        sources.push(`
+            SELECT 'flow' AS type, a.id, a.created_at, a.actor, a.decision AS action, NULL AS report_id, a.flow_id
+            FROM pixel_it_flow_audit a
+            ${beforeEvent('flow')}
+            ORDER BY a.created_at DESC, a.id DESC
+            LIMIT 51
+        `);
+    }
+    const history = sources.length === 1 ? sources[0] : sources.map(sql => '(' + sql + ')').join(' UNION ALL ');
+    const [rows] = await pool.execute(`
+        SELECT h.type, CAST(h.id AS CHAR) AS id, h.created_at, UNIX_TIMESTAMP(h.created_at) AS seconds,
+               h.actor, n.github_login AS actor_login, h.action, h.report_id, r.icon_id, h.flow_id
+        FROM (${history}) h
+        LEFT JOIN pixel_it_reports r ON r.id = h.report_id
+        LEFT JOIN pixel_it_github_names n ON n.actor = h.actor
+        ORDER BY h.created_at DESC, h.type DESC, h.id DESC
+        LIMIT 51
+    `, parameters);
+    const last = rows[49];
+    const next = rows.length > 50 ? [last.seconds, last.type, last.id].join('.') : null;
+    return { entries: rows.slice(0, 50).map(({ seconds, ...entry }) => entry), next };
+}
+
 async function listAdminAudit(before) {
     return listActivity(before);
 }
@@ -263,5 +314,6 @@ module.exports = {
     setModerator,
     rememberIdentity,
     listModerationAudit,
+    listModerationHistory,
     listAdminAudit,
 };

@@ -60,6 +60,14 @@ async function completeExport(id) {
     return row?.recipe ?? null;
 }
 
+async function recordFlowDownload(id) {
+    await pool.execute(`
+        INSERT INTO pixel_it_flow_downloads (day, flow_id, request_count)
+        VALUES (UTC_DATE(), ?, 1)
+        ON DUPLICATE KEY UPDATE request_count = request_count + 1
+    `, [id]);
+}
+
 async function submit({ name, description, author, screen, animated, duration, recipe, previewScreen }) {
     const storedRecipe = previewScreen ? { ...recipe, previewScreen } : recipe;
     const [result] = await pool.execute(
@@ -100,6 +108,11 @@ async function rate(id, uuid, stars) {
             `INSERT INTO pixel_it_flow_ratings (flow_id, voter_uuid, stars) VALUES (?, UNHEX(?), ?)
              ON DUPLICATE KEY UPDATE stars = ?`, [id, uuid, stars, stars]
         );
+        await connection.execute(`
+            INSERT INTO pixel_it_flow_rating_submissions (day, submission_count)
+            VALUES (UTC_DATE(), 1)
+            ON DUPLICATE KEY UPDATE submission_count = submission_count + 1
+        `);
         const [[rating]] = await connection.execute(
             'SELECT AVG(stars) AS average, COUNT(*) AS votes FROM pixel_it_flow_ratings WHERE flow_id = ?', [id]
         );
@@ -193,4 +206,4 @@ async function review(id, decision, actor) {
     }
 }
 
-module.exports = { list, completeExport, submit, rate, report, reviewCounts, reviewQueue, review };
+module.exports = { list, completeExport, recordFlowDownload, submit, rate, report, reviewCounts, reviewQueue, review };

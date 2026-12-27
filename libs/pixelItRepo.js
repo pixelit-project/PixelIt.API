@@ -397,62 +397,86 @@ function getUtcDateRange(days) {
     return { since: today.toISOString().slice(0, 10), through };
 }
 
-async function getIconDownloads(days) {
+function getIconDownloads(days) {
+    return getGalleryDownloads(days, false);
+}
+
+function getFlowDownloads(days) {
+    return getGalleryDownloads(days, true);
+}
+
+function getAdminIconRatings(days) {
+    return getGalleryRatings(days, false);
+}
+
+function getAdminFlowRatings(days) {
+    return getGalleryRatings(days, true);
+}
+
+function gallerySource(flows) {
+    return flows
+        ? { kind: 'flow', table: 'pixel_it_flows', key: 'flowId' }
+        : { kind: 'icon', table: 'pixel_it_bitmap', key: 'iconId' };
+}
+
+async function getGalleryDownloads(days, flows) {
+    const { kind, table, key } = gallerySource(flows);
     const { since, through } = getUtcDateRange(days);
     const [daily] = await connection.execute(`
         SELECT DATE_FORMAT(day, '%Y-%m-%d') AS day, SUM(request_count) AS count
-        FROM pixel_it_icon_downloads
+        FROM pixel_it_${kind}_downloads
         WHERE day BETWEEN ? AND ?
         GROUP BY day
         ORDER BY day
     `, [since, through]);
     const [top] = await connection.execute(`
-        SELECT counts.icon_id AS iconId, bitmap.name, SUM(counts.request_count) AS count
-        FROM pixel_it_icon_downloads counts
-        LEFT JOIN pixel_it_bitmap bitmap ON bitmap.id = counts.icon_id
+        SELECT counts.${kind}_id AS ${key}, item.name, SUM(counts.request_count) AS count
+        FROM pixel_it_${kind}_downloads counts
+        LEFT JOIN ${table} item ON item.id = counts.${kind}_id
         WHERE counts.day BETWEEN ? AND ?
-        GROUP BY counts.icon_id, bitmap.name
-        ORDER BY count DESC, counts.icon_id
+        GROUP BY counts.${kind}_id, item.name
+        ORDER BY count DESC, counts.${kind}_id
         LIMIT 20
     `, [since, through]);
     return {
         days,
         through,
         daily: daily.map(({ day, count }) => ({ day, count: Number(count) })),
-        top: top.map(({ iconId, name, count }) => ({ iconId, name, count: Number(count) })),
+        top: top.map(({ [key]: id, name, count }) => ({ [key]: id, name, count: Number(count) })),
     };
 }
 
-async function getAdminIconRatings(days) {
+async function getGalleryRatings(days, flows) {
+    const { kind, table, key } = gallerySource(flows);
     const { since, through } = getUtcDateRange(days);
     const [daily] = await connection.execute(`
         SELECT DATE_FORMAT(day, '%Y-%m-%d') AS day, submission_count AS count
-        FROM pixel_it_icon_rating_submissions
+        FROM pixel_it_${kind}_rating_submissions
         WHERE day BETWEEN ? AND ?
         ORDER BY day
     `, [since, through]);
     const [distribution] = await connection.execute(`
         SELECT stars, COUNT(*) AS count
-        FROM pixel_it_icon_ratings
+        FROM pixel_it_${kind}_ratings
         GROUP BY stars
         ORDER BY stars DESC
     `);
-    const [rankedIcons] = await connection.execute(`
-        WITH rated_icons AS (
-            SELECT icon_id, AVG(stars) AS average, COUNT(*) AS count
-            FROM pixel_it_icon_ratings
-            GROUP BY icon_id
+    const [rankedItems] = await connection.execute(`
+        WITH rated_items AS (
+            SELECT ${kind}_id, AVG(stars) AS average, COUNT(*) AS count
+            FROM pixel_it_${kind}_ratings
+            GROUP BY ${kind}_id
         ), rankings AS (
-            SELECT icon_id, average, count,
-                   ROW_NUMBER() OVER (ORDER BY count DESC, icon_id) AS mostRank,
-                   ROW_NUMBER() OVER (ORDER BY average DESC, count DESC, icon_id) AS bestRank,
-                   ROW_NUMBER() OVER (ORDER BY average ASC, count DESC, icon_id) AS worstRank
-            FROM rated_icons
+            SELECT ${kind}_id, average, count,
+                   ROW_NUMBER() OVER (ORDER BY count DESC, ${kind}_id) AS mostRank,
+                   ROW_NUMBER() OVER (ORDER BY average DESC, count DESC, ${kind}_id) AS bestRank,
+                   ROW_NUMBER() OVER (ORDER BY average ASC, count DESC, ${kind}_id) AS worstRank
+            FROM rated_items
         )
-        SELECT rankings.icon_id AS iconId, bitmap.name, average, count,
+        SELECT rankings.${kind}_id AS ${key}, item.name, average, count,
                mostRank, bestRank, worstRank
         FROM rankings
-        LEFT JOIN pixel_it_bitmap bitmap ON bitmap.id = rankings.icon_id
+        LEFT JOIN ${table} item ON item.id = rankings.${kind}_id
         WHERE mostRank <= 20 OR bestRank <= 10 OR worstRank <= 10
     `);
     const stars = [5, 4, 3, 2, 1].map(stars => ({
@@ -461,10 +485,10 @@ async function getAdminIconRatings(days) {
     }));
     const total = stars.reduce((sum, entry) => sum + entry.count, 0);
     function selectRanking(rank, limit) {
-        return rankedIcons.filter(row => row[rank] <= limit)
+        return rankedItems.filter(row => row[rank] <= limit)
             .sort((first, second) => first[rank] - second[rank])
-            .map(({ iconId, name, average, count }) => ({
-                iconId, name, average: Number(average), count: Number(count),
+            .map(({ [key]: id, name, average, count }) => ({
+                [key]: id, name, average: Number(average), count: Number(count),
             }));
     }
     return {
@@ -482,6 +506,8 @@ async function getAdminIconRatings(days) {
 
 module.exports = {
     getAdminIconRatings,
+    getAdminFlowRatings,
+    getFlowDownloads,
     recordIconDownload,
     getIconDownloads,
     getBMPByID,

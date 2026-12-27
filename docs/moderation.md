@@ -112,8 +112,13 @@ Endpoints:
   GitHub lookup returns 503 without changing permissions. Username lookups are
   unauthenticated, limited to one ten-second request with a 32 KB response cap,
   without redirects, retries or a cache; normal GitHub public API limits apply.
-- `GET /api/admin/audit/moderation?before=123`: moderation decisions, available to
+- `GET /api/admin/audit/moderation?before=123`: icon decisions, available to
   moderators and the owner; shares the admin read limit.
+- `GET /api/admin/audit/moderation?scope=all` returns `{ entries, next }` for
+  moderators and the owner under the same read limit. Use `icons` or `flows`
+  for a single type. Pass the returned `next` as `before` with the same scope
+  until it is null. Each page contains at most 50 events, newest first.
+  Equal timestamps sort by type (icons first), then descending event ID.
 - `GET /api/admin/audit/admin?before=123`: administrative activity, owner-only; shares
   the admin read limit.
 - `GET /api/admin/audit/flow?before=123`: flow review decisions, available to
@@ -187,6 +192,22 @@ the admin read limit and caches aggregates for 60 seconds. It includes
 stored votes for hidden icons. Each device contributes its current vote per
 icon, and the response contains only aggregates.
 
+## Flow statistics
+
+**Flow downloads** counts HTTP 200 GET responses from the complete flow export
+endpoint. Gallery views, previews, HEAD requests and failed exports are excluded.
+Counter failures are logged separately so exports can still finish.
+**Flow ratings** uses existing votes across all flows for the average, star
+distribution and rankings. Daily submissions include repeat votes and commit
+with the rating. Both daily series start with migration 013. No historical
+downloads or submission dates are inferred.
+
+`GET /api/admin/statistics/flows` and `GET /api/admin/statistics/flow-ratings`
+require a moderator or owner session and share the admin read limit. Use
+`?days=7` or `?days=30` (default). Results use UTC days and a 60-second cache.
+Rankings use `flowId` and follow the same limits as icon statistics. Backups
+include both counters. Restoring an older archive resets the missing counters.
+
 ## Backup and restore
 
 Open **Backup & Restore** as the configured GitHub owner or password
@@ -232,16 +253,13 @@ application tables for restoration.
 
 ## Audit views
 
-**Moderation log** shows committed hide, reject, restore, block and unblock decisions by both
-moderators and admins, with actor, report/icon ID and timestamp. Existing moderation
+**Moderation log** combines icon and flow decisions in one timeline. Select
+**All**, **Icons** or **Flows** to filter the history. Entries show the type,
+action, actor, affected IDs and timestamp. Existing moderation
 history remains available. GitHub names are the latest name saved at login or a
 moderation/membership action; immutable `github:ID` remains the authority. Older
 unknown names fall back to the stored actor. The legacy shared password account
 continues to appear as `admin`.
-
-**Flow log** shows flow publication, rejection, blocking, restoration and report dismissal
-decisions from the existing flow audit table. Actor names are resolved from the
-latest saved GitHub name when available.
 
 **Admin log**, visible only to the owner, shows moderator additions and removals,
 sign-ins and sign-outs, backup and restore operations, Telegram link requests,
@@ -258,9 +276,9 @@ No credentials, report text, Telegram chat IDs,
 or IP addresses are stored in the audit views. Historical events absent from the
 database cannot be reconstructed.
 
-All three endpoints return newest-first pages of at most 50 events. Pass the last event
-ID as `before` for older events; the UI replaces the current page rather than loading
-an unbounded history. Refresh returns to the newest page. There is no background
+The original endpoints without `scope` still return arrays of at most 50 events.
+Pass the last ID as `before` for older entries on those endpoints.
+The UI replaces the current page when loading older events. Refresh returns to the newest page. There is no background
 polling. No report reasons, tokens, cookies, chat IDs or IP addresses are included.
 The activity migration adds a table and copies existing membership history.
 Backups include the activity table. Restoring an older backup preserves the

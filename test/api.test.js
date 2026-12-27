@@ -48,12 +48,14 @@ stub('../libs/pixelItRepo', {
     saveTelemetry: async body => { saves++; await save(body); },
 });
 const flowQueries = [];
+const countedFlows = [];
 const flowSubmissions = [];
 stub('../libs/flowRepo', {
     submit: async flow => {
         flowSubmissions.push(flow);
         return flowSubmissions.length;
     },
+    recordFlowDownload: async id => countedFlows.push(id),
     completeExport: async id => flowSubmissions[id - 1]?.recipe ?? null,
     list: async query => {
         flowQueries.push(query);
@@ -624,6 +626,7 @@ test('complete Node-RED exports preserve the graph and require confirmation of t
     assert.equal((await request('/api/flows/4294967295/export')).status, 404);
     assert.equal((await request('/api/flows?complete=1')).status, 200);
     assert.equal(flowQueries.at(-1).complete, true);
+    assert.deepEqual(countedFlows, [id]);
 });
 
 test('complete Home Assistant exports preserve automation logic and accept a separate example', async () => {

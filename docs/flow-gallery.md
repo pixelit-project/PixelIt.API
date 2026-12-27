@@ -59,7 +59,8 @@ Connected moderators receive grouped [Telegram notifications](telegram.md)
 for new reports. Entries waiting for approval from earlier releases remain
 in the review queue.
 Moderators can publish or reject submissions and dismiss reports, hide reported
-flows, or restore hidden flows. Decisions are stored in the flow audit table.
+flows, or restore hidden flows. Decisions appear in the shared **Moderation log** under **All** and **Flows**.
+See [flow statistics](moderation.md#flow-statistics) for complete export downloads and ratings.
 Database backups include flows, votes, reports and decisions. Restoring a backup
 from before Flow Gallery preserves these tables.
 

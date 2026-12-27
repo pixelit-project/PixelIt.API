@@ -413,6 +413,26 @@ function registerModerationRoutes(
         }
     }
 
+    async function getFlowStatistics(req, res, next, ratings) {
+        const days = req.query.days ?? '30';
+        if (days !== '7' && days !== '30') {
+            log.warn('AdminFlowStatistics: invalid period.', getRequestContext(req));
+            return res.sendStatus(400);
+        }
+        const operation = ratings ? 'AdminFlowRatings' : 'AdminFlowDownloads';
+        try {
+            const result = await cache.getOrSet(operation + '_' + days, () => ratings
+                ? statisticsRepo.getAdminFlowRatings(Number(days))
+                : statisticsRepo.getFlowDownloads(Number(days)), 60);
+            log.info('{operation}: delivered statistics for {days} days.', {
+                ...getRequestContext(req), operation, days,
+            });
+            res.json(result);
+        } catch (error) {
+            handleRequestError(error, req, next, operation);
+        }
+    }
+
     async function decideReport(req, res, next) {
         const reportId = Number(req.params.id);
         const action = req.params.action;
@@ -688,7 +708,32 @@ function registerModerationRoutes(
         }
     }
 
+    async function getModerationHistory(req, res, next) {
+        const { scope, before } = req.query;
+        const match = typeof before === 'string' && /^(\d{1,10})\.(icon|flow)\.([1-9]\d{0,19})$/.exec(before);
+        if (!['all', 'icons', 'flows'].includes(scope) || (before !== undefined && (
+            !match || Number(match[1]) > 2147483647 || BigInt(match[3]) > 18446744073709551615n
+            || (scope !== 'all' && scope !== match[2] + 's')
+        ))) {
+            log.warn('AdminAudit: invalid moderation filter or cursor.', getRequestContext(req));
+            return res.sendStatus(400);
+        }
+        const cursor = match ? { seconds: Number(match[1]), type: match[2], id: match[3] } : null;
+        try {
+            const page = await repo.listModerationHistory(scope, cursor);
+            log.info('AdminAudit: moderation log delivered, scope {scope}, entries {count}.', {
+                ...getRequestContext(req), actor: req.admin.actor, scope, count: page.entries.length,
+            });
+            res.json(page);
+        } catch (error) {
+            handleRequestError(error, req, next, 'AdminAudit');
+        }
+    }
+
     async function getAudit(req, res, next, kind) {
+        if (kind === 'moderation' && req.query.scope !== undefined) {
+            return getModerationHistory(req, res, next);
+        }
         const before = req.query.before === undefined ? Number.MAX_SAFE_INTEGER : Number(req.query.before);
         if (!Number.isSafeInteger(before) || before < 1) {
             log.warn('AdminAudit: invalid pagination cursor.', getRequestContext(req));
@@ -811,6 +856,8 @@ function registerModerationRoutes(
     app.get('/api/admin/icons', adminReadLimiter, getIconPreviews);
     app.get('/api/admin/icons/:id', adminReadLimiter, getIconPreview);
     app.get('/api/admin/reports', adminReadLimiter, getReports);
+    app.get('/api/admin/statistics/flows', adminReadLimiter, (req, res, next) => getFlowStatistics(req, res, next, false));
+    app.get('/api/admin/statistics/flow-ratings', adminReadLimiter, (req, res, next) => getFlowStatistics(req, res, next, true));
     app.get('/api/admin/statistics/icons', adminReadLimiter, getIconDownloads);
     app.get('/api/admin/statistics/icon-ratings', adminReadLimiter, getIconRatingStatistics);
     app.get('/api/admin/statistics', adminReadLimiter, getStatistics);

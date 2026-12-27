@@ -35,10 +35,6 @@
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h3v15H5V6h3zM9 11h6M9 15h6"/></svg>
                     <span>Moderation log</span>
                 </button>
-                <button id="flow-audit-tab" class="nav-item" aria-pressed="false">
-                    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h3v15H5V6h3zM9 11h6M9 15h6"/></svg>
-                    <span>Flow log</span>
-                </button>
                 <button id="admin-audit-tab" class="nav-item" aria-pressed="false" hidden>
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM9 12l2 2 4-4"/></svg>
                     <span>Admin log</span>
@@ -240,6 +236,13 @@
                 <div id="audit-view" hidden>
                     <div class="queue-heading"><h2 id="audit-heading">Audit log</h2><button id="audit-logout" class="quiet">Sign out ↗</button></div>
                     <p id="audit-description"></p>
+                    <div id="audit-filters" class="toolbar" hidden>
+                        <div class="tabs" role="group" aria-label="Filter moderation history">
+                            <button data-audit-scope="all" aria-pressed="true">All</button>
+                            <button data-audit-scope="icons" aria-pressed="false">Icons</button>
+                            <button data-audit-scope="flows" aria-pressed="false">Flows</button>
+                        </div>
+                    </div>
                     <div id="audit-list" class="reports" aria-live="polite"></div>
                     <div class="load-more"><button id="audit-more" class="secondary" hidden>Older entries</button></div>
                 </div>
@@ -260,6 +263,8 @@
                             <button type="button" id="statistics-devices-tab" role="tab" aria-selected="true" aria-controls="statistics-devices">Devices</button>
                             <button type="button" id="statistics-downloads-tab" role="tab" aria-selected="false" aria-controls="statistics-downloads" tabindex="-1">Icon downloads</button>
                             <button type="button" id="statistics-ratings-tab" role="tab" aria-selected="false" aria-controls="statistics-ratings" tabindex="-1">Icon ratings</button>
+                            <button type="button" id="statistics-flow-downloads-tab" role="tab" aria-selected="false" aria-controls="statistics-downloads" tabindex="-1">Flow downloads</button>
+                            <button type="button" id="statistics-flow-ratings-tab" role="tab" aria-selected="false" aria-controls="statistics-ratings" tabindex="-1">Flow ratings</button>
                         </div>
                         <button id="statistics-logout" class="quiet">Sign out ↗</button>
                     </div>
@@ -318,7 +323,7 @@
                         <header class="queue-heading icon-download-header">
                             <div>
                                 <h2 id="icon-download-heading">Icon downloads</h2>
-                                <p>Successful API downloads by icon ID · UTC</p>
+                                <p id="download-description">Successful API downloads by icon ID · UTC</p>
                             </div>
                             <select id="icon-download-days" aria-label="Icon download period">
                                 <option value="7">Last 7 days</option>
@@ -359,7 +364,7 @@
                                     <div id="icon-download-daily"></div>
                                 </article>
                                 <article class="telemetry-card">
-                                    <h3>Top 20 icons</h3>
+                                    <h3 id="download-top-heading">Top 20 icons</h3>
                                     <div id="icon-download-top"></div>
                                 </article>
                             </div>
@@ -369,7 +374,7 @@
                         <header class="queue-heading icon-download-header">
                             <div>
                                 <h2 id="icon-rating-heading">Icon ratings</h2>
-                                <p>Current votes across all icons, including hidden icons.</p>
+                                <p id="rating-description">Current votes across all icons, including hidden icons.</p>
                             </div>
                             <select id="icon-rating-days" aria-label="Rating submissions period">
                                 <option value="7">Last 7 days</option>
