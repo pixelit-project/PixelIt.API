@@ -168,7 +168,11 @@ function registerFlowAdminRoutes(app) {
     app.get('/api/admin/flows', adminReadLimiter, asyncRoute(async (req, res) => {
         const after = Number(req.query.after ?? 0);
         if (after !== 0 && !validId(after)) return res.status(400).json({ error: 'Invalid cursor.' });
-        res.set('Cache-Control', 'no-store').json(await repo.reviewQueue(Number(req.query.hidden === '1'), after));
+        const result = await repo.reviewQueue(Number(req.query.hidden === '1'), after);
+        if (req.query.includeCounts === '1') {
+            result.counts = await repo.reviewCounts();
+        }
+        res.set('Cache-Control', 'no-store').json(result);
     }));
     app.post('/api/admin/flows/:id/:decision', adminActionLimiter, asyncRoute(async (req, res) => {
         const id = Number(req.params.id);

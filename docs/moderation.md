@@ -114,8 +114,10 @@ Endpoints:
   without redirects, retries or a cache; normal GitHub public API limits apply.
 - `GET /api/admin/audit/moderation?before=123`: moderation decisions, available to
   moderators and the owner; shares the admin read limit.
-- `GET /api/admin/audit/admin?before=123`: membership changes, owner-only; shares
+- `GET /api/admin/audit/admin?before=123`: administrative activity, owner-only; shares
   the admin read limit.
+- `GET /api/admin/audit/flow?before=123`: flow review decisions, available to
+  moderators and the owner; shares the admin read limit.
 - `POST /api/admin/logout`: revokes the session.
 - `GET /api/admin/reports?before=123`: newest first, maximum 50 records; pass the
   last record ID as `before` to continue. Add `includeCounts=1` for an object
@@ -196,8 +198,11 @@ Store and transfer it securely. Server configuration, environment credentials,
 sessions and migration history are outside the snapshot.
 
 To restore, save a current backup first, select the downloaded `.jsonl.gz` file and confirm
-**Restore database**. The restore replaces the database contents in one
-transaction. The destination must have the same application table layout and
+**Restore database**. The restore replaces application data and merges audit
+history in one transaction. Local audit rows survive. Admin events use unique
+event keys, so importing a backup again does not duplicate those events.
+For older logs with numeric IDs only, the local row wins on an ID conflict.
+Use a fresh destination when migrating unrelated installations. The destination must have the same application table layout and
 use InnoDB. After a successful restore, other admin sessions are signed out
 and the API clears its in-process caches. Use a single API instance and a quiet
 maintenance window for restore so writes and Telegram notifications do not
@@ -234,20 +239,33 @@ moderation/membership action; immutable `github:ID` remains the authority. Older
 unknown names fall back to the stored actor. The legacy shared password account
 continues to appear as `admin`.
 
-**Admin log**, visible only to the owner, shows moderator additions and removals,
-including the acting admin, target account and timestamp. Names are stored as known
-at the time of the administrative action. Membership changes, Telegram subscription
-removal and the audit insert commit in one transaction; an audit failure rolls the
-change back. Duplicate additions and removal of absent accounts create no extra
-events. This administrative history starts with this update; earlier changes are
-not reconstructed. Login/logout and Telegram preferences remain in operational logs.
+**Flow log** shows flow publication, rejection, blocking, restoration and report dismissal
+decisions from the existing flow audit table. Actor names are resolved from the
+latest saved GitHub name when available.
 
-Both endpoints return newest-first pages of at most 50 events. Pass the last event
+**Admin log**, visible only to the owner, shows moderator additions and removals,
+sign-ins and sign-outs, backup and restore operations, Telegram link requests,
+connections and disconnections, and rejected or failed administrative actions.
+Moderator, Telegram and restore changes commit with their audit entries.
+Sign-in and backup authorization require a successful audit write. Export
+completion is recorded separately after streaming. Logout always revokes the
+session. If MySQL is unavailable, up to 256 outstanding outcomes per process
+are buffered in memory. Successful writes and admin log reads retry up to 16
+at a time using the original event keys and timestamps. Restarting the process
+loses pending retries. Monitor console or Seq for write failures and overflow.
+Origin and session rejection samples are limited to 30 per minute per process.
+No credentials, report text, Telegram chat IDs,
+or IP addresses are stored in the audit views. Historical events absent from the
+database cannot be reconstructed.
+
+All three endpoints return newest-first pages of at most 50 events. Pass the last event
 ID as `before` for older events; the UI replaces the current page rather than loading
 an unbounded history. Refresh returns to the newest page. There is no background
 polling. No report reasons, tokens, cookies, chat IDs or IP addresses are included.
-The new migration only adds the audit and name tables; existing tables and migration
-history remain intact. No firmware or companion client changes are required.
+The activity migration adds a table and copies existing membership history.
+Backups include the activity table. Restoring an older backup preserves the
+current activity table because the older archive does not contain it.
+No firmware or companion client changes are required.
 
 ## Rate limits and operational logs
 

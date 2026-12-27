@@ -4,12 +4,13 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width" />
         <title>PixelIt · Moderation</title>
+        <link rel="icon" type="image/png" href="/admin/logo.png" />
         <link rel="stylesheet" href="/admin/style.css" />
     </head>
     <body>
         <aside class="sidebar">
             <a class="brand" href="/admin/">
-                <span class="brand-icon">▦</span>
+                <img class="brand-icon" src="/admin/logo.png" alt="" width="40" height="40" />
                 PixelIt
                 <span class="admin-label">ADMIN</span>
             </a>
@@ -33,6 +34,10 @@
                 <button id="moderation-audit-tab" class="nav-item" aria-pressed="false">
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h3v15H5V6h3zM9 11h6M9 15h6"/></svg>
                     <span>Moderation log</span>
+                </button>
+                <button id="flow-audit-tab" class="nav-item" aria-pressed="false">
+                    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h3v15H5V6h3zM9 11h6M9 15h6"/></svg>
+                    <span>Flow log</span>
                 </button>
                 <button id="admin-audit-tab" class="nav-item" aria-pressed="false" hidden>
                     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM9 12l2 2 4-4"/></svg>
@@ -159,6 +164,37 @@
                     </footer>
                 </div>
                 <div id="flows-view" hidden>
+                    <div class="stats" aria-label="Flow statistics">
+                        <div class="stat">
+                            <span>Total flows</span>
+                            <strong id="flow-count-total">—</strong>
+                        </div>
+                        <div class="stat">
+                            <span><i class="dot pending"></i>Pending</span>
+                            <strong id="flow-count-pending">—</strong>
+                            <small>Awaiting approval</small>
+                        </div>
+                        <div class="stat">
+                            <span><i class="dot published"></i>Published</span>
+                            <strong id="flow-count-published">—</strong>
+                            <small>Available in the gallery</small>
+                        </div>
+                        <div class="stat">
+                            <span><i class="dot approved"></i>Hidden</span>
+                            <strong id="flow-count-blocked">—</strong>
+                            <small>Can be restored anytime</small>
+                        </div>
+                        <div class="stat">
+                            <span><i class="dot rejected"></i>Rejected</span>
+                            <strong id="flow-count-rejected">—</strong>
+                            <small>Submissions rejected</small>
+                        </div>
+                        <div class="stat">
+                            <span><i class="dot blocked"></i>Reported</span>
+                            <strong id="flow-count-reported">—</strong>
+                            <small>Published flows awaiting review</small>
+                        </div>
+                    </div>
                     <div class="queue-heading">
                         <div>
                             <h2>Flow queue</h2>

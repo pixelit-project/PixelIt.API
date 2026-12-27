@@ -1,6 +1,7 @@
 const mysql = require('mysql2/promise');
 const enqueueModerationNotification = require('./moderationNotifications');
 const { mysqlToBool } = require('./tools');
+const { insertActivity, listActivity } = require('./adminActivity');
 
 const pool = mysql.createPool({
     host: process.env.MYSQL_HOST,
@@ -202,10 +203,15 @@ async function setModerator(id, enabled, actor, login = null, actorLogin = null)
             await rememberIdentity(id, login, connection);
         }
         if (changed) {
-            await connection.execute(`
+            const [audit] = await connection.execute(`
                 INSERT INTO pixel_it_admin_audit (action, actor, actor_login, target_id, target_login)
                 VALUES (?, ?, ?, ?, ?)
             `, [enabled ? 'moderator_added' : 'moderator_removed', actor, actorLogin, id, login || existing[0]?.github_login || null]);
+            await insertActivity(connection, {
+                action: enabled ? 'moderator_added' : 'moderator_removed',
+                actor, actorLogin, targetId: id, targetLogin: login || existing[0]?.github_login,
+                outcome: 'success', legacyId: audit.insertId,
+            });
         }
         await connection.commit();
         transaction = false;
@@ -241,14 +247,7 @@ async function listModerationAudit(before) {
 }
 
 async function listAdminAudit(before) {
-    const [rows] = await pool.execute(`
-        SELECT id, action, actor, actor_login, target_id, target_login, created_at
-        FROM pixel_it_admin_audit
-        WHERE id < ?
-        ORDER BY id DESC
-        LIMIT 50
-    `, [before]);
-    return rows;
+    return listActivity(before);
 }
 
 module.exports = {

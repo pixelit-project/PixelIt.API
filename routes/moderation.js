@@ -7,6 +7,7 @@ const { pipeline } = require('node:stream/promises');
 const { createGzip } = require('node:zlib');
 const backup = require('../libs/backupRepo');
 const log = require('../libs/logger');
+const { recordActivity, requireActivity, listFlowAudit } = require('../libs/adminActivity');
 const tools = require('../libs/tools');
 const createTelegramNotifications = require('../libs/telegramNotifications');
 const createGithubAuth = require('../libs/githubAuth');
@@ -30,6 +31,8 @@ function registerModerationRoutes(
     const credentials = initializeCredentials();
     let statisticsRequest;
     let backupInProgress = false;
+    let securityWindow = 0;
+    let securityEvents = 0;
 
     async function initializeCredentials() {
         try {
@@ -49,6 +52,65 @@ function registerModerationRoutes(
             log.error('Admin credential initialization failed: {errorCode}', { errorCode: getErrorCode(error) });
             return null;
         }
+    }
+
+    function activityActor(session) {
+        return { actor: session?.actor || 'anonymous', actorLogin: session?.login || null };
+    }
+
+    async function startSession(session, res) {
+        const token = crypto.randomBytes(32).toString('hex');
+        sessions.set(token, session);
+        try {
+            await requireActivity({ action: 'login', ...activityActor(session), outcome: 'success' });
+            return token;
+        } catch {
+            sessions.delete(token);
+            await recordActivity({ action: 'login', ...activityActor(session), outcome: 'failed' });
+            res.sendStatus(503);
+            return null;
+        }
+    }
+
+    function recordSecurityRejection(operation) {
+        const now = Date.now();
+        if (now - securityWindow >= 60000) {
+            securityWindow = now;
+            securityEvents = 0;
+        }
+        if (securityEvents < 30) {
+            securityEvents++;
+            void recordActivity({ action: 'admin_action', operation, outcome: 'denied' });
+        }
+    }
+
+    function recordRejectedAction(req, res, next) {
+        if (req.method !== 'POST') {
+            return next();
+        }
+        const path = req.originalUrl.split('?')[0];
+        let targetId = null;
+        let operation;
+        const setting = path.match(/^\/api\/admin\/(restore|moderators|telegram\/(?:link|disconnect))\/?$/i);
+        if (setting) {
+            operation = setting[1].toLowerCase().replace('/', '_');
+        } else {
+            const match = path.match(/^\/api\/admin\/(reports|flows)\/(\d{1,10})\/(approve|reject|restore|block|unblock|publish|dismiss)\/?$/i);
+            if (!match) {
+                return next();
+            }
+            targetId = match[2];
+            operation = (match[1] + '_' + match[3]).toLowerCase();
+        }
+        res.once('finish', () => {
+            if (res.statusCode >= 400) {
+                void recordActivity({
+                    action: 'admin_action', ...activityActor(req.admin), targetId, operation,
+                    outcome: res.statusCode < 500 ? 'denied' : 'failed',
+                });
+            }
+        });
+        next();
     }
 
     function getRequestContext(req) {
@@ -97,6 +159,7 @@ function registerModerationRoutes(
         }
         if (req.method !== 'GET' && req.get('Origin') !== origin) {
             log.warn('Admin request rejected: origin check failed.', getRequestContext(req));
+            recordSecurityRejection('origin_check');
             res.sendStatus(403);
             return;
         }
@@ -109,6 +172,9 @@ function registerModerationRoutes(
         if (!session || session.expiresAt <= Date.now()) {
             sessions.delete(token);
             log.warn('Admin request rejected: session missing or expired.', getRequestContext(req));
+            if (req.method !== 'GET') {
+                recordSecurityRejection('session_check');
+            }
             res.sendStatus(401);
             return;
         }
@@ -191,6 +257,7 @@ function registerModerationRoutes(
         const password = req.body?.password;
         if (typeof password !== 'string' || password.length > 1024) {
             log.warn('AdminLogin: invalid request body.', getRequestContext(req));
+            await recordActivity({ action: 'login', outcome: 'denied' });
             res.sendStatus(400);
             return;
         }
@@ -198,6 +265,7 @@ function registerModerationRoutes(
             const verifyPassword = await credentials;
             if (!verifyPassword || !(await verifyPassword(password))) {
                 log.warn('AdminLogin: authentication failed.', getRequestContext(req));
+                await recordActivity({ action: 'login', outcome: 'denied' });
                 res.sendStatus(401);
                 return;
             }
@@ -206,11 +274,16 @@ function registerModerationRoutes(
             sessions.delete(getSessionToken(req));
             if (sessions.size >= maximumSessions) {
                 log.warn('AdminLogin: active session limit reached.', getRequestContext(req));
+                await recordActivity({ action: 'login', outcome: 'denied' });
                 res.sendStatus(503);
                 return;
             }
-            const token = crypto.randomBytes(32).toString('hex');
-            sessions.set(token, { expiresAt: Date.now() + sessionLifetime, role: 'admin', actor: 'admin' });
+            const token = await startSession({
+                expiresAt: Date.now() + sessionLifetime, role: 'admin', actor: 'admin',
+            }, res);
+            if (!token) {
+                return;
+            }
             res.set(
                 'Set-Cookie',
                 `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${sessionLifetime / 1000}`
@@ -222,10 +295,11 @@ function registerModerationRoutes(
         }
     }
 
-    function logout(req, res) {
+    async function logout(req, res) {
         sessions.delete(getSessionToken(req));
         res.set('Set-Cookie', `${cookieName}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
         log.info('AdminLogout: administrator signed out.', getRequestContext(req));
+        await recordActivity({ action: 'logout', ...activityActor(req.admin), outcome: 'success' });
         res.sendStatus(204);
     }
 
@@ -401,12 +475,14 @@ function registerModerationRoutes(
         const pending = typeof state === 'string' ? pendingLogins.get(state) : null;
         if (!github.enabled || !pending || !cookie || cookie[1] !== state || pending.expiresAt <= Date.now()) {
             log.warn('GitHubLogin: invalid or expired state.', getRequestContext(req));
+            await recordActivity({ action: 'login', outcome: 'denied' });
             res.sendStatus(403);
             return;
         }
         pendingLogins.delete(state);
         res.clearCookie('__Host-pixelit_oauth', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
         if (typeof req.query.code !== 'string' || req.query.code.length > 512) {
+            await recordActivity({ action: 'login', outcome: 'denied' });
             res.status(400).send('Sign-in cancelled. Please open /admin/ again.');
             return;
         }
@@ -415,6 +491,7 @@ function registerModerationRoutes(
             const role = user.id === github.ownerId ? 'admin' : 'moderator';
             if (role !== 'admin' && !(await repo.isModerator(user.id))) {
                 log.warn('GitHubLogin: account {githubId} denied.', { ...getRequestContext(req), githubId: user.id });
+                await recordActivity({ action: 'login', actor: 'github:' + user.id, actorLogin: user.login, outcome: 'denied' });
                 res.status(403).send('This GitHub account does not have access.');
                 return;
             }
@@ -422,11 +499,16 @@ function registerModerationRoutes(
             removeExpiredSessions();
             sessions.delete(getSessionToken(req));
             if (sessions.size >= maximumSessions) {
+                await recordActivity({ action: 'login', actor: 'github:' + user.id, outcome: 'denied' });
                 res.sendStatus(503);
                 return;
             }
-            const token = crypto.randomBytes(32).toString('hex');
-            sessions.set(token, { ...user, role, actor: `github:${user.id}`, expiresAt: Date.now() + sessionLifetime });
+            const token = await startSession({
+                ...user, role, actor: 'github:' + user.id, expiresAt: Date.now() + sessionLifetime,
+            }, res);
+            if (!token) {
+                return;
+            }
             res.cookie(cookieName, token, {
                 httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: sessionLifetime,
             });
@@ -437,6 +519,7 @@ function registerModerationRoutes(
             res.set('Referrer-Policy', 'no-referrer');
             res.redirect('/admin/auth-complete');
         } catch (error) {
+            await recordActivity({ action: 'login', outcome: 'failed' });
             handleRequestError(error, req, next, 'GitHubLogin');
         }
     }
@@ -444,6 +527,9 @@ function registerModerationRoutes(
     function requireOwner(req, res, next) {
         if (req.admin.role !== 'admin') {
             log.warn('Admin-only request denied.', { ...getRequestContext(req), actor: req.admin.actor });
+            if (req.method === 'GET') {
+                void recordActivity({ action: 'admin_action', ...activityActor(req.admin), operation: 'owner_check', outcome: 'denied' });
+            }
             res.sendStatus(403);
             return;
         }
@@ -453,12 +539,18 @@ function registerModerationRoutes(
     async function runBackupOperation(req, res, next, operation, callback) {
         if (backupInProgress) {
             log.warn('{operation}: another backup operation is running.', { ...getRequestContext(req), operation });
+            if (req.method === 'GET') {
+                void recordActivity({ action: 'admin_action', ...activityActor(req.admin), operation: 'backup', outcome: 'denied' });
+            }
             return res.status(409).send('Another backup operation is running');
         }
         backupInProgress = true;
         try {
             await callback();
         } catch (error) {
+            if (req.method === 'GET') {
+                void recordActivity({ action: 'admin_action', ...activityActor(req.admin), operation: 'backup', outcome: 'failed' });
+            }
             const errors = {
                 INVALID_BACKUP: [400, 'Invalid or incompatible backup file'],
                 BACKUP_RECORD_TOO_LARGE: [413, 'A single database record exceeds 64 MiB'],
@@ -480,10 +572,12 @@ function registerModerationRoutes(
 
     function downloadBackup(req, res, next) {
         return runBackupOperation(req, res, next, 'AdminBackup', async () => {
+            await requireActivity({ action: 'backup_requested', ...activityActor(req.admin), outcome: 'success' });
             const date = new Date().toISOString().slice(0, 10);
             res.set('X-Accel-Buffering', 'no');
             res.attachment(`pixelit-api-backup-${date}.jsonl.gz`);
             await pipeline(backup.createBackup(), createGzip(), res);
+            void recordActivity({ action: 'backup', ...activityActor(req.admin), outcome: 'success' });
             log.info('AdminBackup: {actor} completed a database export.', {
                 ...getRequestContext(req), actor: req.admin.actor,
             });
@@ -509,7 +603,7 @@ function registerModerationRoutes(
                 if (!bytes) {
                     return res.status(400).send('Select a backup file');
                 }
-                await backup.restoreBackup(file);
+                await backup.restoreBackup(file, activityActor(req.admin));
             } finally {
                 await rm(directory, { recursive: true, force: true }).catch((error) => {
                     log.error('AdminRestore: temporary file cleanup failed ({errorCode}).', { errorCode: getErrorCode(error) });
@@ -602,9 +696,14 @@ function registerModerationRoutes(
             return;
         }
         try {
-            const entries = kind === 'admin'
-                ? await repo.listAdminAudit(before)
-                : await repo.listModerationAudit(before);
+            let entries;
+            if (kind === 'admin') {
+                entries = await repo.listAdminAudit(before);
+            } else if (kind === 'flow') {
+                entries = await listFlowAudit(before);
+            } else {
+                entries = await repo.listModerationAudit(before);
+            }
             log.info('AdminAudit: {kind} log delivered, entries {count}.', {
                 ...getRequestContext(req), kind, count: entries.length, actor: req.admin.actor,
             });
@@ -689,6 +788,7 @@ function registerModerationRoutes(
     app.get('/admin/app.js', checkAdminOrigin, requireAdminSession, sendAdminScript);
     app.get('/admin/login.js', checkAdminOrigin, sendLoginScript);
     app.get('/admin/style.css', checkAdminOrigin, sendAdminStyles);
+    app.get('/admin/logo.png', (req, res) => res.sendFile(path.join(__dirname, '..', 'libs', 'pixelit-logo.png')));
     app.post('/api/telegram/webhook', telegramWebhookLimiter, telegramWebhook);
     app.post('/api/reports', reportLimiter, createReport);
 
@@ -696,12 +796,13 @@ function registerModerationRoutes(
     app.post('/api/admin/login', adminLoginLimiter, checkAdminOrigin, login);
     app.get('/api/admin/github/login', adminLoginLimiter, checkAdminOrigin, githubLogin);
     app.get('/api/admin/github/callback', adminLoginLimiter, checkAdminOrigin, githubCallback);
-    app.use('/api/admin', checkAdminOrigin, requireAdminSession);
+    app.use('/api/admin', checkAdminOrigin, requireAdminSession, recordRejectedAction);
     app.get('/api/admin/me', adminReadLimiter, (req, res) => res.json({ role: req.admin.role, login: req.admin.login || 'Administrator', id: req.admin.id || null }));
     app.get('/api/admin/telegram', adminReadLimiter, telegramStatus);
     app.post('/api/admin/telegram/link', adminActionLimiter, requireTelegramAccount, telegramLink);
     app.post('/api/admin/telegram/disconnect', adminActionLimiter, requireTelegramAccount, telegramDisconnect);
     app.get('/api/admin/audit/moderation', adminReadLimiter, (req, res, next) => getAudit(req, res, next, 'moderation'));
+    app.get('/api/admin/audit/flow', adminReadLimiter, (req, res, next) => getAudit(req, res, next, 'flow'));
     app.get('/api/admin/audit/admin', adminReadLimiter, requireOwner, (req, res, next) => getAudit(req, res, next, 'admin'));
     app.get('/api/admin/backup', adminReadLimiter, requireOwner, downloadBackup);
     app.post('/api/admin/restore', adminActionLimiter, requireOwner, uploadBackup);

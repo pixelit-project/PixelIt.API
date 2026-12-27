@@ -121,6 +121,23 @@ async function report(id, reason) {
     });
 }
 
+async function reviewCounts() {
+    const [[row]] = await pool.query(`
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(status = 'pending'), 0) AS pending,
+               COALESCE(SUM(status = 'published'), 0) AS published,
+               COALESCE(SUM(status = 'blocked'), 0) AS blocked,
+               COALESCE(SUM(status = 'rejected'), 0) AS rejected,
+               (SELECT COUNT(*) FROM pixel_it_flow_reports r
+                JOIN pixel_it_flows f ON f.id = r.flow_id
+                WHERE f.status = 'published') AS reported
+        FROM pixel_it_flows
+    `);
+    return Object.fromEntries(
+        ['total', 'pending', 'published', 'blocked', 'rejected', 'reported'].map((key) => [key, Number(row[key])])
+    );
+}
+
 async function reviewQueue(hidden, after) {
     const [rows] = await pool.execute(
         `SELECT f.id, f.name, f.description, f.author, f.screen, f.duration, f.recipe, f.status, r.reason
@@ -176,4 +193,4 @@ async function review(id, decision, actor) {
     }
 }
 
-module.exports = { list, completeExport, submit, rate, report, reviewQueue, review };
+module.exports = { list, completeExport, submit, rate, report, reviewCounts, reviewQueue, review };

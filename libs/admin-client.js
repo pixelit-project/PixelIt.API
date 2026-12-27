@@ -818,8 +818,15 @@ async function loadFlowQueue(append = false) {
     queue.setAttribute('aria-busy', 'true');
     more.disabled = true;
     try {
-        const { flows, more: hasMore } = await requestAdmin(`flows?after=${flowCursor}&hidden=${Number(flowQueueHidden)}`);
+        const { flows, more: hasMore, counts } = await requestAdmin(
+            `flows?after=${flowCursor}&hidden=${Number(flowQueueHidden)}` + (append ? '' : '&includeCounts=1')
+        );
         if (generation !== flowQueueGeneration) return;
+        if (!append) {
+            for (const key of ['total', 'pending', 'published', 'blocked', 'rejected', 'reported']) {
+                getElement('flow-count-' + key).textContent = counts?.[key]?.toLocaleString('en') ?? '—';
+            }
+        }
         queue.append(...flows.map(renderFlowCard));
         flowCursor = flows[flows.length - 1]?.id ?? flowCursor;
         count.textContent = queue.children.length + (hasMore ? ' flows loaded · More available' : queue.children.length === 1 ? ' flow' : ' flows');
@@ -829,6 +836,11 @@ async function loadFlowQueue(append = false) {
     } catch (error) {
         if (generation !== flowQueueGeneration) return;
         count.textContent = error.message;
+        if (!append) {
+            for (const key of ['total', 'pending', 'published', 'blocked', 'rejected', 'reported']) {
+                getElement('flow-count-' + key).textContent = '—';
+            }
+        }
         more.hidden = !(append && oldHasMore);
     } finally {
         if (generation === flowQueueGeneration) {
@@ -852,8 +864,9 @@ function showView(view) {
     getElement('flows-tab').setAttribute('aria-pressed', String(view === 'flows'));
     getElement('moderation-view').hidden = view !== 'reports';
     getElement('moderators-view').hidden = view !== 'moderators';
-    getElement('audit-view').hidden = !['moderation-audit', 'admin-audit'].includes(view);
+    getElement('audit-view').hidden = !['moderation-audit', 'flow-audit', 'admin-audit'].includes(view);
     getElement('moderation-audit-tab').setAttribute('aria-pressed', String(view === 'moderation-audit'));
+    getElement('flow-audit-tab').setAttribute('aria-pressed', String(view === 'flow-audit'));
     getElement('admin-audit-tab').setAttribute('aria-pressed', String(view === 'admin-audit'));
     getElement('notifications-view').hidden = view !== 'notifications';
     getElement('backup-view').hidden = view !== 'backup';
@@ -871,7 +884,8 @@ function showView(view) {
         statistics: ['Statistics', 'An overview of device activity and distributions.'],
         moderators: ['Moderators', 'Add moderators and manage access.'],
         'moderation-audit': ['Moderation log', 'See who reviewed each report.'],
-        'admin-audit': ['Admin log', 'Track changes to moderator access.'],
+        'flow-audit': ['Flow log', 'See who reviewed each flow.'],
+        'admin-audit': ['Admin log', 'Track administrative and security activity.'],
         notifications: ['Notifications', 'Your personal Telegram settings.'],
     };
     getElement('breadcrumb').textContent = titles[view][0];
@@ -886,6 +900,7 @@ getElement('refresh').onclick = function refreshCurrentView() {
     const loaders = {
         'moderation-audit': loadAudit,
         'admin-audit': loadAudit,
+        'flow-audit': loadAudit,
         notifications: loadTelegramStatus,
         moderators: loadModerators,
         statistics: () => activeStatisticsTab.load(),
@@ -995,13 +1010,14 @@ let auditKind;
 let auditRequestGeneration = 0;
 
 async function loadAudit(reset = true) {
-    const kind = currentView === 'admin-audit' ? 'admin' : 'moderation';
+    const kind = currentView.split('-')[0];
     const generation = ++auditRequestGeneration;
     const cursor = !reset && auditKind === kind ? auditCursor : null;
-    getElement('audit-heading').textContent = kind === 'admin' ? 'Admin log' : 'Moderation log';
+    getElement('audit-heading').textContent = kind === 'admin' ? 'Admin log' : kind === 'flow' ? 'Flow log' : 'Moderation log';
     getElement('audit-description').textContent = kind === 'admin'
-        ? 'Moderator additions and removals. Up to 50 entries per page.'
-        : 'Icon visibility changes and rejected reports. Up to 50 entries per page.';
+        ? 'Account access, security, backups and Telegram activity. Up to 50 entries per page.'
+        : kind === 'flow' ? 'Flow review decisions. Up to 50 entries per page.'
+            : 'Icon visibility changes and rejected reports. Up to 50 entries per page.';
     getElement('audit-list').replaceChildren(createElement('p', '', 'Loading audit log…'));
     getElement('audit-more').hidden = true;
     try {
@@ -1013,22 +1029,33 @@ async function loadAudit(reset = true) {
         auditCursor = entries.at(-1)?.id;
         const labels = {
             approve: 'Icon hidden',
-            block: 'Icon blocked',
             unblock: 'Icon unblocked',
-            reject: 'Report rejected',
-            restore: 'Icon restored',
             moderator_added: 'Moderator added',
             moderator_removed: 'Moderator removed',
+            login: 'Sign in',
+            logout: 'Sign out',
+            backup_requested: 'Database export authorized',
+            backup: 'Database export completed',
+            telegram_link_requested: 'Telegram link requested',
+            telegram_connected: 'Telegram connected',
+            telegram_disconnected: 'Telegram disconnected',
+            admin_action: 'Administrative action',
+            publish: 'Flow published',
+            reject: kind === 'flow' ? 'Flow rejected' : 'Report rejected',
+            block: kind === 'flow' ? 'Flow blocked' : 'Icon blocked',
+            dismiss: 'Flow report dismissed',
+            restore: kind === 'flow' ? 'Flow restored' : kind === 'admin' ? 'Database restore' : 'Icon restored',
         };
         const rows = entries.map((entry) => {
             const row = createElement('article', 'audit-entry');
             const actor = entry.actor_login ? '@' + entry.actor_login : entry.actor;
             const target = kind === 'admin'
-                ? entry.target_login ? '@' + entry.target_login : 'GitHub-ID ' + entry.target_id
-                : 'Report #' + entry.report_id + (entry.icon_id ? ' · Icon #' + entry.icon_id : '');
+                ? entry.target_login ? '@' + entry.target_login : entry.target_id ? 'GitHub-ID ' + entry.target_id : ''
+                : kind === 'flow' ? 'Flow #' + entry.flow_id
+                    : 'Report #' + entry.report_id + (entry.icon_id ? ' · Icon #' + entry.icon_id : '');
             row.append(
-                createElement('h3', '', labels[entry.action] || entry.action),
-                createElement('p', '', actor + ' · ' + target),
+                createElement('h3', '', labels[entry.action || entry.decision] || entry.action || entry.decision),
+                createElement('p', '', [actor, target, entry.operation, entry.outcome].filter(Boolean).join(' · ')),
                 createElement('small', '', formatDate(entry.created_at) + ' · Event #' + entry.id)
             );
             return row;
@@ -1048,7 +1075,7 @@ async function loadAudit(reset = true) {
 
 getElement('audit-logout').onclick = logout;
 getElement('audit-more').onclick = () => loadAudit(false);
-for (const kind of ['moderation', 'admin']) {
+for (const kind of ['moderation', 'flow', 'admin']) {
     getElement(kind + '-audit-tab').onclick = () => {
         showView(kind + '-audit');
         loadAudit();

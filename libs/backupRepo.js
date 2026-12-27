@@ -1,4 +1,5 @@
 const mysql = require('mysql2');
+const { insertActivity } = require('./adminActivity');
 const { createReadStream } = require('node:fs');
 const { open } = require('node:fs/promises');
 const { pipeline } = require('node:stream/promises');
@@ -34,7 +35,11 @@ const tables = [
     'pixel_it_flow_ratings',
     'pixel_it_flow_reports',
     'pixel_it_flow_audit',
+    'pixel_it_admin_activity',
 ];
+const auditTables = new Set([
+    'pixel_it_moderation_audit', 'pixel_it_admin_audit', 'pixel_it_flow_audit', 'pixel_it_admin_activity',
+]);
 const format = 'pixelit-api-backup-v2';
 const legacyFormat = 'pixelit-api-backup-v1';
 const maxRecordBytes = 64 * 1024 * 1024;
@@ -236,8 +241,14 @@ async function* readRows(path, compressed, schema) {
         const expected = schema.map(({ name, columns }) => ({ name, columns: describeColumns(columns) }));
         // Pre-flow backups may also omit one or both of the trailing icon counters.
         const tableCount = manifest?.tables?.length;
+        const activity = expected.at(-1);
+        const oldActivity = tableCount === expected.length && activity.columns.at(-1)?.[0] === 'event_key'
+            && manifest.tables[tableCount - 1]?.columns?.length === activity.columns.length - 1;
+        if (oldActivity) {
+            activity.columns.pop();
+        }
         if (manifest?.format !== format || !Array.isArray(manifest.tables)
-            || ![expected.length - 6, expected.length - 5, expected.length - 4, expected.length].includes(tableCount)
+            || ![11, 12, 13, 17, expected.length].includes(tableCount)
             || JSON.stringify(manifest.tables) !== JSON.stringify(expected.slice(0, tableCount))) {
             throw backupError('INVALID_BACKUP');
         }
@@ -258,7 +269,12 @@ async function* readRows(path, compressed, schema) {
             if (!Number.isInteger(index) || index < lastIndex || index >= manifest.tables.length) {
                 throw backupError('INVALID_BACKUP');
             }
-            validateRow(schema[index].columns, row);
+            if (oldActivity && index === tableCount - 1) {
+                validateRow(schema[index].columns.slice(0, -1), row);
+                row.push(null);
+            } else {
+                validateRow(schema[index].columns, row);
+            }
             lastIndex = index;
             yield { index, row };
         }
@@ -271,12 +287,20 @@ async function* readRows(path, compressed, schema) {
 }
 
 async function insertRows(connection, { name, columns }, rows) {
+    const merge = auditTables.has(name);
+    if (name === 'pixel_it_admin_activity' && rows.every(row => row.at(-1) !== null)) {
+        // Local cursors remain stable. The event key identifies the same event across installations.
+        const idIndex = columns.findIndex(column => column.columnName === 'id');
+        columns = columns.filter((column, index) => index !== idIndex);
+        rows = rows.map(row => row.filter((value, index) => index !== idIndex));
+    }
     const placeholders = '(' + columns.map(() => '?').join(', ') + ')';
     const values = rows.flatMap((row) => row.map((value, index) =>
         value !== null && binaryTypes.has(columns[index].dataType) ? Buffer.from(value, 'hex') : value
     ));
     await connection.execute(
-        `INSERT INTO ${mysql.escapeId(name)} (${columnList(columns)}) VALUES ${rows.map(() => placeholders).join(', ')}`,
+        `INSERT INTO ${mysql.escapeId(name)} (${columnList(columns)}) VALUES ${rows.map(() => placeholders).join(', ')}`
+            + (merge ? ' ON DUPLICATE KEY UPDATE id = id' : ''),
         values
     );
 }
@@ -301,7 +325,7 @@ async function applyRows(connection, schema, rows) {
     }
 }
 
-async function restoreBackup(path) {
+async function restoreBackup(path, actor) {
     const file = await open(path, 'r');
     const magic = Buffer.alloc(2);
     try {
@@ -331,12 +355,39 @@ async function restoreBackup(path) {
         } finally {
             await manifestReader.return();
         }
-        const preserved = tableCount < schema.length ? new Set(tables.slice(-4)) : new Set();
+        const preserved = new Set();
+        if (tableCount < 17) {
+            for (const name of tables.slice(13, 17)) {
+                preserved.add(name);
+            }
+        }
         for (const { name } of [...schema].reverse()) {
-            if (preserved.has(name)) continue;
+            if (preserved.has(name) || auditTables.has(name)) {
+                continue;
+            }
             await connection.query(`DELETE FROM ${mysql.escapeId(name)}`);
         }
         await applyRows(connection, schema, readRows(path, compressed, schema));
+        if (tableCount === schema.length) {
+            await connection.query(`
+                UPDATE pixel_it_admin_activity SET event_key = UUID()
+                WHERE event_key IS NULL
+            `);
+        } else {
+            // Archives predating the combined activity log contain only membership records.
+            await connection.query(`
+                INSERT INTO pixel_it_admin_activity
+                    (action, actor, actor_login, target_id, target_login, outcome, legacy_id, created_at, event_key)
+                SELECT a.action, a.actor, a.actor_login, a.target_id, a.target_login, 'success', a.id, a.created_at, UUID()
+                FROM pixel_it_admin_audit a
+                LEFT JOIN pixel_it_admin_activity e ON e.legacy_id = a.id
+                WHERE e.id IS NULL
+                ORDER BY a.id
+            `);
+        }
+        if (actor) {
+            await insertActivity(connection, { ...actor, action: 'restore', outcome: 'success' });
+        }
         await connection.commit();
     } catch (error) {
         await connection.rollback();

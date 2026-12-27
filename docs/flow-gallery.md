@@ -50,6 +50,10 @@ entries. Complete entries have `recipe.kind: "complete"` and
 includes the platform, version, kind, and original prepared source.
 
 Review submissions and reports under **Flow moderation** in the admin UI.
+The summary shows global counts for all flows, pending submissions, published,
+hidden and rejected flows, and published flows with an open report. Reported
+flows are included in the published count. The admin queue accepts
+`includeCounts=1` to include these totals in its response.
 Expand the code section to see highlighted JSON or Home Assistant YAML.
 Connected moderators receive grouped [Telegram notifications](telegram.md)
 for new reports. Entries waiting for approval from earlier releases remain

@@ -109,7 +109,7 @@ function createTelegramNotifications(repo, env = process.env, transport = axios)
                         status: Number.isInteger(status) ? status : 'UNKNOWN',
                     });
                     if (status === 403) {
-                        await repo.stop(recipient.chat_id);
+                        await repo.stop(recipient.chat_id, 'delivery');
                     }
                     if (status === 429) {
                         const delay = Number(error.response?.data?.parameters?.retry_after);

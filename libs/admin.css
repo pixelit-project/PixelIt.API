@@ -115,14 +115,13 @@ select {
     letter-spacing: -1px;
 }
 .brand-icon {
-    color: var(--accent);
-    font-size: 30px;
-    line-height: 1;
-    background: #1b3153;
+    width: 40px;
+    height: 40px;
+    padding: 4px;
+    object-fit: contain;
+    background: #101218;
     border: 1px solid #365687;
     border-radius: 10px;
-    padding: 5px 8px;
-    box-shadow: 0 0 22px #3178e51a;
 }
 .admin-label {
     font-size: 9px;
@@ -299,6 +298,9 @@ p {
 }
 .dot.pending {
     background: var(--accent);
+}
+.dot.published {
+    background: #64c99a;
 }
 .dot.approved {
     background: #a4adbe;
@@ -543,8 +545,9 @@ footer {
     gap: 15px;
 }
 .login-symbol {
-    font-size: 40px;
-    color: var(--accent);
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
 }
 .login-card p {
     color: var(--muted);

@@ -1,3 +1,4 @@
+require('./fixtures/adminActivity.cjs');
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');

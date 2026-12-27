@@ -1,3 +1,5 @@
+const { insertActivity } = require('./adminActivity');
+
 function createTelegramRepo(pool) {
     async function status(id) {
         const [rows] = await pool.execute(`
@@ -18,6 +20,7 @@ function createTelegramRepo(pool) {
             if (!locked) {
                 throw new Error('Telegram directory busy');
             }
+            await connection.beginTransaction();
             await connection.execute(`
                 DELETE t FROM pixel_it_telegram t
                 LEFT JOIN pixel_it_moderators m ON m.github_id = t.github_id
@@ -29,7 +32,18 @@ function createTelegramRepo(pool) {
                 WHERE ? = ? OR EXISTS (SELECT 1 FROM pixel_it_moderators WHERE github_id = ?)
                 ON DUPLICATE KEY UPDATE link_hash = VALUES(link_hash), link_expires_at = VALUES(link_expires_at)
             `, [id, hash, id, ownerId, id]);
+            if (result.affectedRows > 0) {
+                await insertActivity(connection, {
+                    action: 'telegram_link_requested', actor: 'github:' + id, outcome: 'success',
+                });
+            }
+            await connection.commit();
             return result.affectedRows > 0;
+        } catch (error) {
+            if (locked) {
+                await connection.rollback();
+            }
+            throw error;
         } finally {
             try {
                 if (locked) {
@@ -42,27 +56,88 @@ function createTelegramRepo(pool) {
     }
 
     async function connect(hash, chatId, ownerId) {
-        const [result] = await pool.execute(`
-            UPDATE pixel_it_telegram t
-            SET chat_id = ?, link_hash = NULL, link_expires_at = NULL, pending_count = 0
-            WHERE link_hash = ? AND link_expires_at > UTC_TIMESTAMP()
-              AND (github_id = ? OR EXISTS (
-                  SELECT 1 FROM pixel_it_moderators m WHERE m.github_id = t.github_id
-              ))
-        `, [chatId, hash, ownerId]);
-        return result.affectedRows === 1;
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [rows] = await connection.execute(
+                `SELECT github_id FROM pixel_it_telegram
+                 WHERE link_hash = ? AND link_expires_at > UTC_TIMESTAMP()
+                 FOR UPDATE`, [hash]
+            );
+            if (!rows.length) {
+                await connection.rollback();
+                return false;
+            }
+            const [result] = await connection.execute(
+                `UPDATE pixel_it_telegram t
+                 SET chat_id = ?, link_hash = NULL, link_expires_at = NULL, pending_count = 0
+                 WHERE link_hash = ? AND link_expires_at > UTC_TIMESTAMP()
+                   AND (github_id = ? OR EXISTS (
+                       SELECT 1 FROM pixel_it_moderators m WHERE m.github_id = t.github_id
+                   ))`, [chatId, hash, ownerId]
+            );
+            if (result.affectedRows !== 1) {
+                await connection.rollback();
+                return false;
+            }
+            await insertActivity(connection, {
+                action: 'telegram_connected', actor: 'github:' + rows[0].github_id, outcome: 'success',
+            });
+            await connection.commit();
+            return true;
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
     async function disconnect(id) {
-        await pool.execute(`
-            DELETE FROM pixel_it_telegram WHERE github_id = ?
-        `, [id]);
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [result] = await connection.execute(
+                'DELETE FROM pixel_it_telegram WHERE github_id = ?', [id]
+            );
+            if (result.affectedRows) {
+                await insertActivity(connection, {
+                    action: 'telegram_disconnected', actor: 'github:' + id, outcome: 'success',
+                });
+            }
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
-    async function stop(chatId) {
-        await pool.execute(`
-            DELETE FROM pixel_it_telegram WHERE chat_id = ?
-        `, [chatId]);
+    async function stop(chatId, source = 'telegram') {
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [rows] = await connection.execute(
+                'SELECT github_id FROM pixel_it_telegram WHERE chat_id = ? FOR UPDATE', [chatId]
+            );
+            if (rows.length) {
+                await connection.execute('DELETE FROM pixel_it_telegram WHERE chat_id = ?', [chatId]);
+                await insertActivity(connection, {
+                    action: 'telegram_disconnected',
+                    actor: source === 'delivery' ? 'system' : 'github:' + rows[0].github_id,
+                    targetId: source === 'delivery' ? rows[0].github_id : null,
+                    operation: source === 'delivery' ? 'delivery_forbidden' : null,
+                    outcome: 'success',
+                });
+            }
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
     async function recipients(ownerId) {

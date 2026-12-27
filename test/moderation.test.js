@@ -1,3 +1,4 @@
+require('./fixtures/adminActivity.cjs');
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -174,4 +175,14 @@ test('restore accepts a streamed upload larger than 64 MiB', async () => {
     assert.equal(response.status, 204);
     assert.equal(restoredBytes, 65 * megabyte.length);
     await assert.rejects(stat(restoredPath), { code: 'ENOENT' });
+});
+
+test('admin branding serves the bundled PixelIt logo without authentication', async () => {
+    const page = await req('/admin/');
+    assert.match(await page.text(), /src="\/admin\/logo\.png"/);
+    const logo = await req('/admin/logo.png');
+    assert.equal(logo.status, 200);
+    assert.match(logo.headers.get('content-type'), /image\/png/);
+    const expected = await readFile(require.resolve('../libs/pixelit-logo.png'));
+    assert.deepEqual(Buffer.from(await logo.arrayBuffer()), expected);
 });

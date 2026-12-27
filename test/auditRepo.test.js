@@ -21,7 +21,7 @@ test('audit pages are parameterized and bounded without disclosing report text o
     assert.doesNotMatch(calls[0].sql, /reason|token|chat_id/i);
     assert.deepEqual(calls[0].values, [100]);
     assert.deepEqual(await repo.listAdminAudit(50), [{ id: 1 }]);
-    assert.match(calls[1].sql, /pixel_it_admin_audit/);
+    assert.match(calls[1].sql, /pixel_it_admin_activity/);
     assert.match(calls[1].sql, /WHERE id < \?/);
     assert.match(calls[1].sql, /ORDER BY id DESC\s+LIMIT 50/);
     assert.deepEqual(calls[1].values, [50]);

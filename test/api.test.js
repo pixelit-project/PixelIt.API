@@ -317,6 +317,26 @@ test('version statistics show published prereleases separately', async () => {
     }
 });
 
+test('board statistics put Custom last with or without No_Data', async () => {
+    const previousStatistics = statistics;
+    try {
+        for (const extra of [[], [{ build: 'No_Data', count: 4 }]]) {
+            const official = { build: 'official', count: 35 };
+            statistics = {
+                ...previousStatistics,
+                buildStats: [{ build: 'local', count: 1 }, official, { build: 'dev', count: 2 }, ...extra],
+            };
+            const response = await request('/api/Statistics');
+            assert.equal(response.status, 200);
+            assert.deepEqual(JSON.parse(response.text).buildStats, [
+                official, ...extra, { build: 'Custom', count: 3 },
+            ]);
+        }
+    } finally {
+        statistics = previousStatistics;
+    }
+});
+
 test('compact version statistics keep the latest release visible and preserve the full response', async () => {
     const previousStatistics = statistics;
     const previousReleases = releases;

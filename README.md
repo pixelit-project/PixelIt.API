@@ -212,7 +212,7 @@ The MySQL account needs `CREATE` and `ALTER` permissions in addition to its exis
 Enable GitHub login with `ADMIN_ORIGIN` (public HTTPS origin, no trailing slash),
 `ADMIN_GITHUB_CLIENT_ID`, `ADMIN_GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_OWNER_ID`
 (your numeric GitHub ID). The owner manages up to 100 moderators by GitHub username in the admin UI.
-Separate audit views show moderation decisions and owner-only membership changes.
+Audit views show icon and flow moderation decisions and owner-only administrative activity.
 Without GitHub configuration, existing `ADMIN_PASSWORD` login remains supported.
 
 See [moderation setup and API reference](docs/moderation.md) for setup,
@@ -264,9 +264,14 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 
 ## Changelog
 
-- (o0shojo0o) Show beta and release candidate versions in device statistics.
-
 ### Unreleased
+
+- (o0shojo0o) Always place Custom last in the Boards chart returned by `/api/Statistics`.
+- (o0shojo0o) Show beta and release candidate versions in device statistics.
+- (o0shojo0o) Preserve local audit history during restores and require audit records for administrative changes, sign-ins and backup access.
+- (o0shojo0o) Use the official PixelIt logo in the admin dashboard and sign-in pages.
+- (o0shojo0o) Show global flow status and open-report counts in the Flow moderation dashboard.
+- (o0shojo0o) Show flow decisions and record administrative sign-ins, sign-outs, access changes, backups, restores, Telegram activity and rejected administrative actions in the audit views.
 
 ### 2.6.13 (2026-12-14)
 

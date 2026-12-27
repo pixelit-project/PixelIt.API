@@ -16,6 +16,7 @@ const tableNames = [
     'pixel_it_moderators', 'pixel_it_telegram', 'pixel_it_icon_ratings', 'pixel_it_icon_downloads',
     'pixel_it_icon_rating_submissions',
     'pixel_it_flows', 'pixel_it_flow_ratings', 'pixel_it_flow_reports', 'pixel_it_flow_audit',
+    'pixel_it_admin_activity',
 ];
 const schema = tableNames.flatMap((tableName) => [{
     tableName, columnName: 'id', dataType: 'bigint', columnType: 'bigint unsigned', nullable: 'NO', engine: 'InnoDB',
@@ -90,7 +91,7 @@ test('backup and restore preserve large IDs and binary fields and replace tables
     calls = [];
     await restoreBackup(file);
     const deletes = calls.filter((call) => typeof call === 'string' && call.startsWith('DELETE'));
-    assert.deepEqual(deletes, [...tableNames].reverse().map((name) => 'DELETE FROM `' + name + '`'));
+    assert.deepEqual(deletes, [...tableNames].reverse().filter(name => !/_(audit|activity)$/.test(name)).map((name) => 'DELETE FROM `' + name + '`'));
     const [[sql, values]] = calls.filter(Array.isArray);
     assert.match(sql, /VALUES \(\?, \?\)/);
     assert.deepEqual(values, [id, binaryUuid]);
@@ -102,7 +103,7 @@ test('restore accepts backups created before either daily counter was added', as
     const [manifest, ...records] = gunzipSync(await readFile(file)).toString().trimEnd().split('\n');
     for (const omitted of [1, 2]) {
         const oldManifest = JSON.parse(manifest);
-        oldManifest.tables.splice(-4 - omitted);
+        oldManifest.tables.splice(-5 - omitted);
         await writeFile(file, gzipSync([JSON.stringify(oldManifest), ...records].join('\n') + '\n'));
         calls = [];
         await restoreBackup(file);
@@ -165,4 +166,23 @@ test('restore accepts a legacy JSON backup from a compatible schema', async (t) 
     calls = [];
     await restoreBackup(file);
     assert.deepEqual(calls.filter(Array.isArray)[0][1], [id, binaryUuid]);
+});
+
+test('restore preserves local audits and rolls back if the restore event cannot commit', async (context) => {
+    const file = await exportFixture(context);
+    const execute = connection.execute;
+    connection.execute = async (sql, values) => {
+        if (sql.includes('INSERT INTO pixel_it_admin_activity')) {
+            assert.deepEqual(values.slice(0, 2), ['restore', 'github:42']);
+            throw new Error('audit failed');
+        }
+        return execute(sql, values);
+    };
+    context.after(() => {
+        connection.execute = execute;
+    });
+    calls = [];
+    await assert.rejects(restoreBackup(file, { actor: 'github:42' }), /audit failed/);
+    assert.ok(!calls.some(call => typeof call === 'string' && /^DELETE FROM .*_(audit|activity)/.test(call)));
+    assert.deepEqual(calls.slice(-2), ['rollback', 'release']);
 });
