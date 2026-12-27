@@ -266,6 +266,8 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 
 ### Unreleased
 
+### 2.7.0 (2026-12-27)
+
 - (o0shojo0o) Always place Custom last in the Boards chart returned by `/api/Statistics`.
 - (o0shojo0o) Show beta and release candidate versions in device statistics.
 - (o0shojo0o) Preserve local audit history during restores and require audit records for administrative changes, sign-ins and backup access.
