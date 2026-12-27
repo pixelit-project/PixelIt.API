@@ -266,6 +266,8 @@ See [API logging](docs/logging.md) for Seq fields and filters.
 
 ### Unreleased
 
+### 2.7.1 (2026-12-27)
+
 - (o0shojo0o) Combine icon and flow decisions in the Moderation log with All, Icons and Flows filters.
 - (o0shojo0o) Add Flow downloads and Flow ratings tabs with daily totals and rankings for the admin dashboard.
 
